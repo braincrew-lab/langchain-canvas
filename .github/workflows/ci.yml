@@ -7,7 +7,7 @@ on:
 
 jobs:
   python:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, braincrew]
     defaults:
       run:
         working-directory: packages/canvas-py
@@ -29,7 +29,7 @@ jobs:
         run: uv run --extra dev pytest tests -q
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, braincrew]
     steps:
       - uses: actions/checkout@v4
 
