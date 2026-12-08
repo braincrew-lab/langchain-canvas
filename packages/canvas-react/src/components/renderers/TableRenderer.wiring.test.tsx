@@ -127,7 +127,7 @@ describe("TableRenderer read-only workbook", () => {
 
     expect(typeof probe.hooks?.beforeRenderCell).toBe("function");
     expect(typeof probe.hooks?.afterRenderCell).toBe("function");
-    expect(typeof probe.hooks?.afterCellMouseDown).toBe("function");
+    expect(probe.hooks?.afterCellMouseDown).toBeUndefined();
   });
 
   it("should mount a read-only workbook whose only sheet holds a picture", async () => {

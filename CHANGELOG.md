@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Clicking a cell in a read-only workbook no longer throws `Cannot perform 'get' on a proxy that has been revoked`. Fortune-sheet calls `afterCellMouseDown` from a timer after its state draft is closed, so the hook threw on every click and never ran. `SHEET_PAINT_HOOKS` no longer sets it.
+
+### Changed
+
+- A click on a linked cell in a read-only workbook selects the cell and does not open the link. `openWebLink` and `afterCellMouseDown` are removed from `sheetPaint.ts`.
+
 ## [0.7.57] — 2026-11-08
 
 ### Fixed
