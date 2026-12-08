@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.58] — 2026-12-08
+
 ### Fixed
 
 - Clicking a cell in a read-only workbook no longer throws `Cannot perform 'get' on a proxy that has been revoked`. Fortune-sheet calls `afterCellMouseDown` from a timer after its state draft is closed, so the hook threw on every click and never ran. `SHEET_PAINT_HOOKS` no longer sets it.
