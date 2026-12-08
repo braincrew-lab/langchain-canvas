@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { afterRenderCell, beforeRenderCell, openWebLink, patternTile } from "./sheetPaint";
+import { SHEET_PAINT_HOOKS, afterRenderCell, beforeRenderCell, patternTile } from "./sheetPaint";
 
 const box = { row: 0, column: 0, startX: 10, startY: 20, endX: 110, endY: 40 };
 
@@ -86,11 +86,7 @@ describe("sheetPaint", () => {
     expect(ctx.calls).toContain("fill");
   });
 
-  it("should open only web and mail links, in a new tab without an opener", () => {
-    const open = vi.fn();
-    expect(openWebLink("https://www.shinhan.com", open as never)).toBe(true);
-    expect(open).toHaveBeenCalledWith("https://www.shinhan.com", "_blank", "noopener,noreferrer");
-    expect(openWebLink("javascript:alert(1)", open as never)).toBe(false);
-    expect(open).toHaveBeenCalledTimes(1);
+  it("should set no cell mouse-down hook, so a click on a linked cell opens nothing", () => {
+    expect(Object.keys(SHEET_PAINT_HOOKS).sort()).toEqual(["afterRenderCell", "beforeRenderCell"]);
   });
 });

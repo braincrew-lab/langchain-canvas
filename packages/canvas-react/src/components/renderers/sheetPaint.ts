@@ -9,7 +9,7 @@
  *   - `bar`      a conditional-format data bar (`{ratio, color}`)
  *   - `icon`     a conditional-format icon (`{set, index}`)
  *   - `dropdown` a list-validation cell (the arrow Excel draws beside it)
- *   - `link`     a web link the cell opens (http, https or mailto only)
+ *   - `link`     the web link the cell carries (http, https or mailto only); a click does not open it
  * (`indent` is read by Fortune's text layout, patched in `patches/`.)
  *
  * Fortune calls `beforeRenderCell` with the background colour already in
@@ -210,20 +210,11 @@ export function afterRenderCell(cell: Painted, box: CellBox, ctx: CanvasRenderin
   if (lcx.dropdown) drawDropdown(ctx, box);
 }
 
-const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
-
-/** A web link opens in a new tab, never in the canvas's own window; other schemes are ignored. */
-export function openWebLink(address: string, open: typeof window.open = window.open.bind(window)): boolean {
-  if (!SAFE_LINK.test(address)) return false;
-  open(address, "_blank", "noopener,noreferrer");
-  return true;
-}
-
-/** A click on a linked cell opens its web link. */
-export function afterCellMouseDown(cell: Painted): void {
-  const link = cell?.lcx?.link;
-  if (link) openWebLink(link);
-}
-
-/** Fortune `hooks` for a read-only workbook. */
-export const SHEET_PAINT_HOOKS = { beforeRenderCell, afterRenderCell, afterCellMouseDown } as const;
+/**
+ * Fortune `hooks` for a read-only workbook.
+ *
+ * No `afterCellMouseDown`: Fortune calls that hook from a timer, after its
+ * state draft is closed, so setting it throws on every cell click. A click on
+ * a linked cell selects the cell and opens nothing.
+ */
+export const SHEET_PAINT_HOOKS = { beforeRenderCell, afterRenderCell } as const;
