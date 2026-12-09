@@ -343,6 +343,19 @@ function useSlideFit(ratio: string | undefined, boxRef: React.RefObject<HTMLDivE
   return { scale, width: SLIDE_W, height };
 }
 
+/**
+ * Lay a loaded frame out again. Chrome can leave a freshly mounted sandboxed
+ * srcdoc frame blank until its box changes (measured on a live canvas: 4 of 4
+ * blank, 4 of 4 painted with this); a display toggle makes it paint without a
+ * reload. A redraw inside the page cannot reach this, the frame itself is unpainted.
+ */
+function repaintFrame(frame: HTMLIFrameElement): void {
+  const display = frame.style.display;
+  frame.style.display = "none";
+  void frame.offsetHeight;
+  frame.style.display = display;
+}
+
 /** Where an asset URL points: the URL with its query values blanked. */
 function assetBaseTargetOf(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -787,6 +800,7 @@ export function HtmlRenderer({
                 title={artifact.title}
                 srcDoc={srcDoc}
                 sandbox="allow-scripts"
+                onLoad={(event) => repaintFrame(event.currentTarget)}
                 style={{ width: slide.width, height: slide.height, transform: `scale(${slide.scale})`, transformOrigin: "top left" }}
               />
             </div>
@@ -797,6 +811,7 @@ export function HtmlRenderer({
               title={artifact.title}
               srcDoc={srcDoc}
               sandbox="allow-scripts"
+              onLoad={(event) => repaintFrame(event.currentTarget)}
               style={{ width: showWidthSwitch ? DEVICES.find((d) => d.id === device)!.width : "100%" }}
             />
           )}
