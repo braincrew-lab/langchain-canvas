@@ -632,6 +632,18 @@ const INSPECTOR_SCRIPT = `
       var d = e.data;
       if (!d || d.source !== MARK) return;
       if (d.type === "clear") { clearSelected(); return; }
+      if (d.type === "asset_base") {
+        // A renewed asset URL (its credential rotated): later resolutions use it,
+        // and images still loading are pointed at it. Loaded ones stay as they are.
+        if (typeof d.value === "string" && d.value !== ASSET_BASE) {
+          ASSET_BASE = d.value;
+          var pending = document.querySelectorAll("img[data-lcx-src]");
+          for (var pi = 0; pi < pending.length; pi++) {
+            if (!pending[pi].complete) pending[pi].setAttribute("src", ASSET_BASE + encodeURIComponent(foldAssetRef(pending[pi].getAttribute("data-lcx-src"))));
+          }
+        }
+        return;
+      }
       if (d.type === "scroll_to") {
         var hs = document.querySelectorAll("h1,h2,h3,h4,h5,h6");
         if (hs[d.index]) hs[d.index].scrollIntoView({ behavior: "smooth", block: "start" });

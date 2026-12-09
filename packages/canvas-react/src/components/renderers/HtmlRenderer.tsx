@@ -343,6 +343,13 @@ function useSlideFit(ratio: string | undefined, boxRef: React.RefObject<HTMLDivE
   return { scale, width: SLIDE_W, height };
 }
 
+/** Where an asset URL points: the URL with its query values blanked. */
+function assetBaseTargetOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const query = url.indexOf("?");
+  return query < 0 ? url : url.slice(0, query) + url.slice(query).replace(/=[^&#]*/g, "=");
+}
+
 export function HtmlRenderer({
   artifact,
   assetOrigins = [],
@@ -390,6 +397,13 @@ export function HtmlRenderer({
   const effectiveAssetOrigins = derivedAssetOrigin
     ? Array.from(new Set([derivedAssetOrigin, ...assetOrigins]))
     : assetOrigins;
+  // Compared by value: the array is rebuilt every render (and `assetOrigins` defaults to a fresh []).
+  const assetOriginsKey = effectiveAssetOrigins.join(" ");
+  // Hosts renew the credential in the asset URL's query while the page is open.
+  // Rebuilding srcDoc for a new credential would reload the page and drop what
+  // the reader did in it, so srcDoc follows where the URL points, and the new
+  // URL itself is posted to the page (below).
+  const assetBaseTarget = assetBaseTargetOf(assetBaseUrl);
   const srcDoc = useMemo(() => {
     if (mode === "design" && artifact.data.html === lastSelfHtml.current) return srcDocRef.current;
     const base = withInspector(artifact.data.html, assetBaseUrl ?? undefined, { readOnly });
@@ -402,7 +416,7 @@ export function HtmlRenderer({
     lastSelfHtml.current = null; // rebuilt from source — no longer a live self-edit
     return srcDocRef.current;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [artifact.data.html, mode, isFixedSlide, assetBaseUrl, readOnly, effectiveAssetOrigins]);
+  }, [artifact.data.html, mode, isFixedSlide, assetBaseTarget, readOnly, assetOriginsKey]);
   const selected = selections.filter((s) => s.artifactId === artifact.id);
   const single = selected.length === 1 ? selected[0] : null;
 
@@ -473,6 +487,15 @@ export function HtmlRenderer({
       iframeRef.current?.contentWindow?.postMessage({ source: INSPECTOR_MARK, type: "clear" }, "*");
     }
   }, [selected.length]);
+
+  // Hand a renewed asset URL to the loaded page instead of reloading it.
+  useEffect(() => {
+    if (!assetBaseUrl) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { source: INSPECTOR_MARK, type: "asset_base", value: assetBaseUrl },
+      "*",
+    );
+  }, [assetBaseUrl]);
 
   // Forward editing commands (style / structure) to this artifact's iframe.
   useEffect(() => {
