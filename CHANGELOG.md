@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.59] — 2026-12-09
+
+### Fixed
+
+- An HTML page on the canvas no longer reloads by itself when the host renews the ticket in its asset URL. `srcDoc` now follows where the URL points (query values blanked), and the renewed URL is posted to the page as an `asset_base` message, which the page uses for later asset references and for images still loading. The asset origin list is compared by value, since it is rebuilt on every render.
+- An HTML page no longer opens blank. Chrome could leave a newly mounted sandboxed `srcdoc` frame unpainted until its box was laid out again; the frame is now laid out again on `load`, without a reload.
+
 ## [0.7.58] — 2026-12-08
 
 ### Fixed
