@@ -201,3 +201,61 @@ it("semantic selection opt-in does not enable the HTML editor or relax its sandb
   expect(store.getState().canvas.artifacts[page.id].data).toEqual(page.data);
   expect(onAddElement).not.toHaveBeenCalled();
 });
+
+describe("HtmlRenderer asset ticket rotation", () => {
+  const withTicket = (ticket: string, thread = "t1") =>
+    `https://api.example.com/threads/${thread}/canvas/file?ticket=${ticket}&path=`;
+  const frame = () => host!.querySelector("iframe")!;
+
+  it("keeps the page loaded when only the ticket in the asset URL changes", () => {
+    const store = mount(false, { assetBaseUrl: withTicket("first") });
+    const before = frame().getAttribute("srcdoc");
+    const posted = vi.fn();
+    Object.defineProperty(frame(), "contentWindow", { value: { postMessage: posted }, configurable: true });
+
+    act(() => store.getState().setAssetBaseUrl(withTicket("second")));
+
+    // A rewritten srcdoc reloads the page and drops what the reader did in it.
+    expect(frame().getAttribute("srcdoc")).toBe(before);
+    expect(posted).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "asset_base", value: withTicket("second") }),
+      "*",
+    );
+  });
+
+  it("rebuilds the page when the asset URL points somewhere else", () => {
+    const store = mount(false, { assetBaseUrl: withTicket("first", "t1") });
+    const before = frame().getAttribute("srcdoc");
+
+    act(() => store.getState().setAssetBaseUrl(withTicket("first", "t2")));
+
+    expect(frame().getAttribute("srcdoc")).not.toBe(before);
+    expect(frame().getAttribute("srcdoc")).toContain("/threads/t2/");
+  });
+});
+
+describe("HtmlRenderer first paint", () => {
+  it("nudges the frame's layout once a page loads, without reloading it", () => {
+    mount(false);
+    const frame = host!.querySelector("iframe")!;
+    const before = frame.getAttribute("srcdoc");
+    const styles: Array<string | null> = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) styles.push((record.target as HTMLElement).style.display);
+    });
+    observer.observe(frame, { attributes: true, attributeFilter: ["style"] });
+
+    // Chrome can leave a freshly mounted sandboxed srcdoc frame unpainted until
+    // its box is laid out again (measured on a live canvas: 4 of 4 blank).
+    act(() => {
+      frame.dispatchEvent(new Event("load"));
+    });
+    // Mutation records are delivered as a microtask; take them now.
+    for (const record of observer.takeRecords()) styles.push((record.target as HTMLElement).style.display);
+    observer.disconnect();
+
+    expect(styles.length).toBeGreaterThan(0);
+    expect(frame.style.display).toBe("");
+    expect(frame.getAttribute("srcdoc")).toBe(before);
+  });
+});
