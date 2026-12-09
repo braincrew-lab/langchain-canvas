@@ -201,3 +201,35 @@ it("semantic selection opt-in does not enable the HTML editor or relax its sandb
   expect(store.getState().canvas.artifacts[page.id].data).toEqual(page.data);
   expect(onAddElement).not.toHaveBeenCalled();
 });
+
+describe("HtmlRenderer asset ticket rotation", () => {
+  const withTicket = (ticket: string, thread = "t1") =>
+    `https://api.example.com/threads/${thread}/canvas/file?ticket=${ticket}&path=`;
+  const frame = () => host!.querySelector("iframe")!;
+
+  it("keeps the page loaded when only the ticket in the asset URL changes", () => {
+    const store = mount(false, { assetBaseUrl: withTicket("first") });
+    const before = frame().getAttribute("srcdoc");
+    const posted = vi.fn();
+    Object.defineProperty(frame(), "contentWindow", { value: { postMessage: posted }, configurable: true });
+
+    act(() => store.getState().setAssetBaseUrl(withTicket("second")));
+
+    // A rewritten srcdoc reloads the page and drops what the reader did in it.
+    expect(frame().getAttribute("srcdoc")).toBe(before);
+    expect(posted).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "asset_base", value: withTicket("second") }),
+      "*",
+    );
+  });
+
+  it("rebuilds the page when the asset URL points somewhere else", () => {
+    const store = mount(false, { assetBaseUrl: withTicket("first", "t1") });
+    const before = frame().getAttribute("srcdoc");
+
+    act(() => store.getState().setAssetBaseUrl(withTicket("first", "t2")));
+
+    expect(frame().getAttribute("srcdoc")).not.toBe(before);
+    expect(frame().getAttribute("srcdoc")).toContain("/threads/t2/");
+  });
+});
