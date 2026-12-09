@@ -233,3 +233,29 @@ describe("HtmlRenderer asset ticket rotation", () => {
     expect(frame().getAttribute("srcdoc")).toContain("/threads/t2/");
   });
 });
+
+describe("HtmlRenderer first paint", () => {
+  it("nudges the frame's layout once a page loads, without reloading it", () => {
+    mount(false);
+    const frame = host!.querySelector("iframe")!;
+    const before = frame.getAttribute("srcdoc");
+    const styles: Array<string | null> = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) styles.push((record.target as HTMLElement).style.display);
+    });
+    observer.observe(frame, { attributes: true, attributeFilter: ["style"] });
+
+    // Chrome can leave a freshly mounted sandboxed srcdoc frame unpainted until
+    // its box is laid out again (measured on a live canvas: 4 of 4 blank).
+    act(() => {
+      frame.dispatchEvent(new Event("load"));
+    });
+    // Mutation records are delivered as a microtask; take them now.
+    for (const record of observer.takeRecords()) styles.push((record.target as HTMLElement).style.display);
+    observer.disconnect();
+
+    expect(styles.length).toBeGreaterThan(0);
+    expect(frame.style.display).toBe("");
+    expect(frame.getAttribute("srcdoc")).toBe(before);
+  });
+});
