@@ -6,9 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.60] — 2026-12-10
+
 ### Added
 
 - Links between the pages of a multi-page site now work in a read-only canvas. A relative link from one root `.html` page to another (`<a href="about.html">`, `./services.html#team`) opens that page's tab — reopening it if it was closed — and scrolls to the `#fragment` once the page has loaded. The frame still never navigates: its link guard hands the `href` to the host as an `open_page` message, and the host accepts it only from that page's own frame and only for an existing root `.html` / `.htm` page (no scheme, absolute path, query, folder or `..`, encoded or not). A link to a page the canvas does not have shows a short note and stays put; external links stay blocked as before. Hosts that draw their own tabs pass `<Canvas onOpenPage>` (return `true` to take over) and can call `store.getState().openPage(path, fragment)`. `resolvePageLink` is exported. Edit mode is unchanged: a click on a link selects it.
+
+### Fixed
+
+- The link guard now also cancels SVG links (`href` or `xlink:href`), image-map `<area>` links and links inside an open shadow root; before, a click on one of them could navigate the frame itself.
 
 ## [0.7.59] — 2026-12-09
 
