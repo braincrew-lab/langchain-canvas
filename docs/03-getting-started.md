@@ -82,6 +82,31 @@ and reconciles both the transcript (`messages`) and the canvas (`canvas`) into a
 store. `<Canvas />` reads that store and renders. You supply the chat UI; the
 canvas is done.
 
+### Theme and motion
+
+Every colour, shape and timing in the panel is a `--cv-*` custom property.
+Set the ones you want on `:root` or on any ancestor of `<Canvas>`:
+
+```css
+.my-canvas {
+  --cv-accent: #0a7cff;          /* active tab rule, progress line, primary buttons */
+  --cv-accent-weak: #e8f2ff;
+  --cv-radius-sm: 6px;           /* buttons, tabs, menu rows */
+  --cv-control: 36px;            /* hit size of chrome buttons */
+  --cv-tab-height: 44px;
+  --cv-duration: 120ms;          /* tab crossfade, menu open */
+  --cv-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+```
+
+Colour: `--cv-bg --cv-surface --cv-hover --cv-border --cv-border-strong
+--cv-text --cv-muted --cv-accent --cv-accent-weak --cv-accent-contrast
+--cv-ok(-weak) --cv-danger(-weak) --cv-focus`. Shape: `--cv-radius
+--cv-radius-sm --cv-radius-xs --cv-control --cv-tab-height --cv-shadow-pop
+--cv-body-padding --cv-stage-bg`. Motion: `--cv-ease --cv-ease-out
+--cv-duration-fast --cv-duration --cv-duration-slow`; under
+`prefers-reduced-motion: reduce` the durations are 0 and animations are off.
+
 ## 4. Register a custom renderer (optional)
 
 ```tsx

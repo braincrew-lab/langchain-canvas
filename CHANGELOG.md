@@ -6,6 +6,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Refreshed default look of the panel chrome (patch-level UI refresh; props, labels and exports are unchanged). Defaults move to a restrained violet accent (`#6b4ff6`), hairline borders and 8px controls. Tabs mark the active document with an underline rule, keep their close button's space but show it on hover, focus or the active tab (always on touch screens), fade at the edge that has more to scroll and scroll sideways with a vertical wheel. Header buttons, version and export menus share one 32px control with a visible focus ring; menus open with a short scale + fade.
+- A web page and a paged viewer (PDF / Office pages) fill the panel edge to edge instead of sitting in a padded, framed inset. The tablet and mobile preview widths still show the page as a card on the stage colour.
+- Motion is shorter and token-driven: a tab switch crossfades the body only (160ms), the header no longer replays its entrance.
+
+### Added
+
+- Theme tokens for shape and motion: `--cv-hover`, `--cv-border-strong`, `--cv-accent-contrast`, `--cv-focus`, `--cv-radius-sm`, `--cv-radius-xs`, `--cv-control`, `--cv-tab-height`, `--cv-shadow-pop`, `--cv-body-padding`, `--cv-stage-bg`, `--cv-ease`, `--cv-ease-out`, `--cv-duration-fast`, `--cv-duration`, `--cv-duration-slow`. Durations are 0 under `prefers-reduced-motion: reduce`. See "Theme and motion" in the getting-started guide.
+- A slim write-progress line along the panel's top edge while the open document streams (or the canvas is `busy`). It takes no layout space.
+- A tab that arrives while the panel is open rises in with a short accent highlight; tabs present when the panel mounts do not flash.
+- A web page frame stays transparent until its first load, then fades in (no white flash of an empty frame).
+- The reading position is kept per tab: the body's scroll and, for a read-only web page, the scroll inside the frame (the page reports it as `viewer_scroll`; the host answers with `restore_scroll` after the next load, unless a link fragment is pending).
+- A read-only page forwards `Mod+\` (Cmd/Ctrl + backslash) to the host like Escape (`viewer_key`), replayed as a `keydown` on the frame element, so a host can toggle its panel while focus is in the page.
+
 ## [0.7.60] — 2026-12-10
 
 ### Added
