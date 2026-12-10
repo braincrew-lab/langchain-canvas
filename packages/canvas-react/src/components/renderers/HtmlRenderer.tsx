@@ -19,6 +19,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { INSPECTOR_MARK, withInspector } from "../../client/inspector";
+import { resolvePageLink } from "../../client/pageLinks";
 import type { HtmlData } from "../../protocol/artifacts";
 import type { IframeCommand } from "../../store/store";
 import { useCanvasStore, useCanvasStoreApi } from "../../hooks/useCanvasStore";
@@ -384,6 +385,9 @@ export function HtmlRenderer({
   const [device, setDevice] = useState<(typeof DEVICES)[number]["id"]>("desktop");
   const [mode, setMode] = useState<"design" | "code">("design");
   const [a11y, setA11y] = useState<string[] | null>(null);
+  const [missingPage, setMissingPage] = useState<string | null>(null);
+  const [loadedSrcDoc, setLoadedSrcDoc] = useState<string | null>(null);
+  const pageFragment = useCanvasStore((s) => s.pageFragment);
 
   // A single-node edit made *inside* the iframe is already reflected there, so we
   // keep the same srcDoc (no reload/flicker). Only tree-changing edits (structural
@@ -454,6 +458,10 @@ export function HtmlRenderer({
         }));
         return;
       }
+      if (data.type === "open_page" && api.getState().readOnly) {
+        followPageLink(data.href);
+        return;
+      }
       // The iframe is untrusted even when its editing inspector is disabled.
       if (api.getState().readOnly) return;
 
@@ -490,9 +498,43 @@ export function HtmlRenderer({
         }
       }
     }
+    // A link to another root page of this canvas: the frame asked, the host
+    // validates (the frame is untrusted) and opens that page's tab.
+    function followPageLink(href: unknown) {
+      if (typeof href !== "string") return;
+      const link = resolvePageLink(artifact.id, href);
+      if (!link) return;
+      const state = api.getState();
+      if (link.path === artifact.id) {
+        state.openPage(artifact.id, link.fragment ?? "");
+        return;
+      }
+      const exists = Boolean(state.canvas.artifacts[link.path]);
+      if (state.onOpenPage?.({ ...link, from: artifact.id, exists }) === true) return;
+      if (exists) state.openPage(link.path, link.fragment);
+      else setMissingPage(link.path);
+    }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [artifact.id, setSelections, applyEvent, api]);
+
+  // A followed link's fragment scrolls once this page's frame has loaded.
+  useEffect(() => {
+    if (!pageFragment || pageFragment.artifactId !== artifact.id) return;
+    if (mode !== "design" || loadedSrcDoc !== srcDoc) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { source: INSPECTOR_MARK, type: "scroll_fragment", id: pageFragment.fragment },
+      "*",
+    );
+    api.getState().clearPageFragment(pageFragment.seq);
+  }, [pageFragment, artifact.id, mode, loadedSrcDoc, srcDoc, api]);
+
+  // The "page not found" note goes away by itself.
+  useEffect(() => {
+    if (!missingPage) return;
+    const timer = setTimeout(() => setMissingPage(null), 4000);
+    return () => clearTimeout(timer);
+  }, [missingPage]);
 
   // Clear the in-iframe highlight when nothing here is selected anymore.
   useEffect(() => {
@@ -773,6 +815,10 @@ export function HtmlRenderer({
       </div>
       )}
 
+      {missingPage !== null && (
+        <div className="cv-html-notice" role="status">{labels.pageLinkMissing(missingPage)}</div>
+      )}
+
       {a11y !== null && (
         <div className="cv-a11y" role="status">
           <button className="cv-a11y__close" onClick={() => setA11y(null)} aria-label={labels.dismiss}>×</button>
@@ -800,7 +846,7 @@ export function HtmlRenderer({
                 title={artifact.title}
                 srcDoc={srcDoc}
                 sandbox="allow-scripts"
-                onLoad={(event) => repaintFrame(event.currentTarget)}
+                onLoad={(event) => { repaintFrame(event.currentTarget); setLoadedSrcDoc(srcDoc); }}
                 style={{ width: slide.width, height: slide.height, transform: `scale(${slide.scale})`, transformOrigin: "top left" }}
               />
             </div>
@@ -811,7 +857,7 @@ export function HtmlRenderer({
               title={artifact.title}
               srcDoc={srcDoc}
               sandbox="allow-scripts"
-              onLoad={(event) => repaintFrame(event.currentTarget)}
+              onLoad={(event) => { repaintFrame(event.currentTarget); setLoadedSrcDoc(srcDoc); }}
               style={{ width: showWidthSwitch ? DEVICES.find((d) => d.id === device)!.width : "100%" }}
             />
           )}

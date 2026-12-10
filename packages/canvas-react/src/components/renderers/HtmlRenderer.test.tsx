@@ -259,3 +259,102 @@ describe("HtmlRenderer first paint", () => {
     expect(frame.getAttribute("srcdoc")).toBe(before);
   });
 });
+
+describe("HtmlRenderer links between canvas pages", () => {
+  const site = (id: string): Artifact<HtmlData> => ({
+    ...page,
+    id,
+    title: id,
+    data: { html: `<!doctype html><html><body><nav><a href="about.html">About</a></nav><section id="team"></section></body></html>` },
+  });
+
+  function mountSite(readOnly = true) {
+    const store = mount(readOnly, { artifact: site("index.html") });
+    act(() => {
+      store.getState().applyEvent({ type: "canvas.create", artifact: site("about.html") });
+      store.getState().setActiveArtifact("index.html");
+    });
+    return store;
+  }
+
+  function fromFrame(data: unknown, source: MessageEventSource | null = host!.querySelector("iframe")!.contentWindow) {
+    act(() => window.dispatchEvent(new MessageEvent("message", { source, data })));
+  }
+
+  it("opens the linked root page's tab and queues its fragment", () => {
+    const store = mountSite();
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "./about.html#team" });
+    expect(store.getState().canvas.activeId).toBe("about.html");
+    expect(store.getState().pageFragment).toMatchObject({ artifactId: "about.html", fragment: "team" });
+  });
+
+  it("reopens a closed page's tab", () => {
+    const store = mountSite();
+    act(() => store.getState().closeArtifact("about.html"));
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "about.html" });
+    expect(store.getState().canvas.activeId).toBe("about.html");
+    expect(store.getState().closedArtifactIds).not.toContain("about.html");
+  });
+
+  it("rejects a forged message from another frame, traversal, external URLs and edit mode", () => {
+    const store = mountSite();
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "about.html" }, window);
+    for (const href of ["../about.html", "%2e%2e/about.html", "https://evil.test/about.html", "/about.html", 42]) {
+      fromFrame({ source: "langchain-canvas", type: "open_page", href });
+    }
+    expect(store.getState().canvas.activeId).toBe("index.html");
+    expect(host!.querySelector(".cv-html-notice")).toBeNull();
+
+    act(() => store.getState().setReadOnly(false));
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "about.html" });
+    expect(store.getState().canvas.activeId).toBe("index.html");
+  });
+
+  it("says briefly that a missing page is not on the canvas, and stays put", () => {
+    vi.useFakeTimers();
+    try {
+      const store = mountSite();
+      fromFrame({ source: "langchain-canvas", type: "open_page", href: "pricing.html" });
+      expect(store.getState().canvas.activeId).toBe("index.html");
+      expect(host!.querySelector(".cv-html-notice")?.textContent).toBe(DEFAULT_LABELS.pageLinkMissing("pricing.html"));
+      act(() => { vi.advanceTimersByTime(4000); });
+      expect(host!.querySelector(".cv-html-notice")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands the validated link to the host handler, which may take over", () => {
+    const store = mountSite();
+    const handler = vi.fn(() => true);
+    act(() => store.getState().setOnOpenPage(handler));
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "about.html#team" });
+    expect(handler).toHaveBeenCalledWith({ path: "about.html", fragment: "team", from: "index.html", exists: true });
+    expect(store.getState().canvas.activeId).toBe("index.html");
+
+    handler.mockReturnValue(undefined as unknown as boolean);
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "about.html" });
+    expect(store.getState().canvas.activeId).toBe("about.html");
+  });
+
+  it("scrolls the opened page to the fragment once its frame has loaded", () => {
+    const store = mount(true, { artifact: site("about.html") });
+    act(() => store.getState().openPage("about.html", "team"));
+    const frame = host!.querySelector("iframe")!;
+    const posted = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+    expect(posted).not.toHaveBeenCalled();
+    act(() => { frame.dispatchEvent(new Event("load")); });
+    expect(posted).toHaveBeenCalledWith({ source: "langchain-canvas", type: "scroll_fragment", id: "team" }, "*");
+    expect(store.getState().pageFragment).toBeNull();
+  });
+
+  it("a link to the page itself with a fragment scrolls in place", () => {
+    const store = mountSite();
+    const frame = host!.querySelector("iframe")!;
+    act(() => { frame.dispatchEvent(new Event("load")); });
+    const posted = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+    fromFrame({ source: "langchain-canvas", type: "open_page", href: "index.html#team" });
+    expect(store.getState().canvas.activeId).toBe("index.html");
+    expect(posted).toHaveBeenCalledWith({ source: "langchain-canvas", type: "scroll_fragment", id: "team" }, "*");
+  });
+});

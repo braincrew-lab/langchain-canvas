@@ -228,6 +228,8 @@ export interface CanvasLabels {
   a11yOk: string;
   a11yIssues: (n: number) => string;
   dismiss: string;
+  /** Shown briefly when a page link names a page the canvas does not have. */
+  pageLinkMissing: (path: string) => string;
   modeDesign: string;
   modeCode: string;
 
@@ -448,6 +450,7 @@ export const DEFAULT_LABELS: CanvasLabels = {
   a11yOk: "♿ No accessibility issues found",
   a11yIssues: (n) => `♿ ${n} accessibility issue${n > 1 ? "s" : ""}`,
   dismiss: "Dismiss",
+  pageLinkMissing: (path) => `${path} is not on this canvas`,
   modeDesign: "Design",
   modeCode: "Code",
 

@@ -19,11 +19,25 @@ import type { ElementSelection } from "../protocol/selection";
 import type { Artifact } from "../protocol/artifacts";
 import { type CanvasState, emptyCanvasState, reduceCanvas, updateLive } from "../client/reconcile";
 import { visibleTabs } from "../client/workingCopies";
+import type { CanvasPageLink } from "../client/pageLinks";
 
 /** Fired when the *user* edits an artifact in the canvas (a table cell, a chart
  *  value, document text, a slide/HTML element). The host wires this to sync the
  *  edit back to the agent/backend so the next turn sees it. */
 export type UserEditHandler = (artifact: Artifact) => void;
+
+/** Fired when the reader follows a link from one canvas page to another root
+ *  `.html` page. Return `true` when the host opened it itself; anything else
+ *  lets the canvas switch to that page's tab (or say it is missing). */
+export type OpenPageHandler = (link: CanvasPageLink) => boolean | void;
+
+/** A `#fragment` waiting for its page to be on screen (see `openPage`). */
+export interface PendingPageFragment {
+  artifactId: string;
+  fragment: string;
+  /** Monotonic counter so following the same link twice still scrolls. */
+  seq: number;
+}
 
 /** The artifact id a user-edit event targets, or null for non-mutating events. */
 function editedArtifactId(event: StreamEvent): string | null {
@@ -97,6 +111,10 @@ export interface CanvasStore {
 
   /** Host callback fired after a user edit reconciles — the write-back hook. */
   onUserEdit: UserEditHandler | null;
+  /** Host callback for a followed link between canvas pages (see `OpenPageHandler`). */
+  onOpenPage: OpenPageHandler | null;
+  /** The fragment the page opened by `openPage` scrolls to once it has loaded. */
+  pageFragment: PendingPageFragment | null;
   /** Fires every pending debounced save at once (see `useCanvasSave`). */
   saveFlusher: (() => Promise<void>) | null;
 
@@ -140,10 +158,17 @@ export interface CanvasStore {
   setActiveArtifact: (id: string) => void;
   /** Close a tab without deleting its file; selecting it again reopens it. */
   closeArtifact: (id: string) => void;
+  /** Show the page `id` (reopening a closed tab) and, with a `fragment`,
+   *  scroll it to that element once it is on screen. */
+  openPage: (id: string, fragment?: string | null) => void;
+  /** Drop the pending fragment once its page has scrolled to it. */
+  clearPageFragment: (seq: number) => void;
   setSelections: (selections: ElementSelection[]) => void;
   sendIframeCommand: (command: Omit<IframeCommand, "seq">) => void;
   /** Register (or clear) the user-edit write-back handler. */
   setOnUserEdit: (handler: UserEditHandler | null) => void;
+  /** Register (or clear) the page-link handler. */
+  setOnOpenPage: (handler: OpenPageHandler | null) => void;
   setAssetBaseUrl: (url: string | null) => void;
   setPageBaseUrl: (url: string | null) => void;
   setReadOnly: (value: boolean) => void;
@@ -166,6 +191,8 @@ const initialState = () => ({
   redoStack: {} as Record<string, Artifact[]>,
   saveFlusher: null as (() => Promise<void>) | null,
   onUserEdit: null as UserEditHandler | null,
+  onOpenPage: null as OpenPageHandler | null,
+  pageFragment: null as PendingPageFragment | null,
   assetBaseUrl: null as string | null,
   pageBaseUrl: null as string | null,
   readOnly: false,
@@ -308,11 +335,23 @@ function restore(set: (fn: (s: CanvasStore) => Partial<CanvasStore>) => void, ge
         selections: state.selections.filter((selection) => selection.artifactId !== id),
       };
     }),
+    openPage: (id, fragment) => {
+      get().setActiveArtifact(id);
+      set((state) => ({
+        pageFragment: fragment
+          ? { artifactId: id, fragment, seq: (state.pageFragment?.seq ?? 0) + 1 }
+          : null,
+      }));
+    },
+    clearPageFragment: (seq) => set((state) => (
+      state.pageFragment?.seq === seq ? { pageFragment: null } : state
+    )),
     setSelections: (selections) => set({ selections }),
     sendIframeCommand: (command) =>
       set((state) => ({ iframeCommand: { ...command, seq: (state.iframeCommand?.seq ?? 0) + 1 } })),
 
     setOnUserEdit: (handler) => set({ onUserEdit: handler }),
+    setOnOpenPage: (handler) => set({ onOpenPage: handler }),
     setAssetBaseUrl: (url) => set({ assetBaseUrl: url }),
     setPageBaseUrl: (url) => set({ pageBaseUrl: url }),
     setReadOnly: (value) => set({ readOnly: value }),

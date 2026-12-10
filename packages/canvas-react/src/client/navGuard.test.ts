@@ -71,6 +71,52 @@ describe("navigation guard", () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 
+  it("a relative page link is handed to the host as open_page (read-only), the frame never navigates", () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    mount('<a id="a" href="about.html">About</a><a id="b" href="./services.html#team">Team</a>', true);
+    const ev = click(document.getElementById("a")!);
+    click(document.getElementById("b")!);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(posted.mock.calls.map((call) => call[0])).toEqual([
+      { source: "langchain-canvas", type: "open_page", href: "about.html" },
+      { source: "langchain-canvas", type: "open_page", href: "./services.html#team" },
+    ]);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    posted.mockRestore();
+  });
+
+  it("external and protocol links are not handed to the host", () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    mount(
+      '<a id="a" href="https://example.com/a.html">x</a><a id="b" href="//evil.test/a.html">x</a>' +
+        '<a id="c" href="javascript:alert(1)">x</a><a id="d" href="mailto:a@b.c">x</a>',
+      true,
+    );
+    for (const id of ["a", "b", "c", "d"]) expect(click(document.getElementById(id)!).defaultPrevented).toBe(true);
+    expect(posted).not.toHaveBeenCalled();
+    posted.mockRestore();
+  });
+
+  it("in edit mode a page link is blocked and not handed on (click = select)", () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    mount('<a id="a" href="about.html">About</a>', false);
+    expect(click(document.getElementById("a")!).defaultPrevented).toBe(true);
+    expect(posted).not.toHaveBeenCalled();
+    posted.mockRestore();
+  });
+
+  it("scroll_fragment from the parent scrolls to the element; from anywhere else it is ignored", async () => {
+    mount('<section id="team"></section>', true);
+    const team = document.getElementById("team")!;
+    const data = { source: "langchain-canvas", type: "scroll_fragment", id: "team" };
+    window.dispatchEvent(new MessageEvent("message", { data, source: null }));
+    expect(team.scrollIntoView).not.toHaveBeenCalled();
+    window.dispatchEvent(new MessageEvent("message", { data, source: window.parent }));
+    await vi.waitFor(() => expect(team.scrollIntoView).toHaveBeenCalledTimes(1));
+    // A page that just opened lands on its fragment at once, like a browser.
+    expect(team.scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+  });
+
   it("is part of the injected inspector script in both modes", () => {
     const page = "<!doctype html><html><body></body></html>";
     expect(withInspector(page)).toContain(NAV_GUARD_SCRIPT);
