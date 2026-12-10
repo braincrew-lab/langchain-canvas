@@ -23,6 +23,7 @@ import { StylePanel } from "./StylePanel";
 import { useCanvasImport, type CanvasImportOptions } from "../hooks/useCanvasImport";
 import { useCanvasSave, type CanvasSaveHandler } from "../hooks/useCanvasSave";
 import { useCanvasStore } from "../hooks/useCanvasStore";
+import type { OpenPageHandler } from "../store/store";
 import { ChromeProvider, useChrome, useLabels, type CanvasChrome, type CanvasLabels } from "./chrome";
 import type { CanvasElementSelectionProps } from "../protocol/elements";
 import { ElementSelectionContext } from "../hooks/elementSelection";
@@ -56,6 +57,15 @@ export interface CanvasProps extends CanvasElementSelectionProps {
    * debounce further on the host before hitting the network.
    */
   onUserEdit?: (artifact: Artifact) => void;
+  /**
+   * Fired when the reader clicks a relative link from one `.html` page to
+   * another root `.html` page of this canvas (`<a href="about.html#team">`).
+   * The frame never navigates; the link is validated host-side first. Return
+   * `true` when the host opened the page itself. Otherwise the canvas switches
+   * to that page's tab and scrolls to the fragment, or briefly says the page
+   * is missing. External links stay blocked as before.
+   */
+  onOpenPage?: OpenPageHandler;
   /**
    * Persist user edits: the debounced companion to `onUserEdit` (see
    * `useCanvasSave`). Called after edits go quiet, with the artifact and the
@@ -121,6 +131,7 @@ export function Canvas({
   exportExtras,
   onEditElement,
   onUserEdit,
+  onOpenPage,
   onSave,
   onFilesOpened,
   onImported,
@@ -149,6 +160,7 @@ export function Canvas({
           exportExtras={exportExtras}
           onEditElement={onEditElement}
           onUserEdit={onUserEdit}
+          onOpenPage={onOpenPage}
           onSave={onSave}
           onFilesOpened={onFilesOpened}
           onImported={onImported}
@@ -170,6 +182,7 @@ function CanvasPanel({
   exportExtras,
   onEditElement,
   onUserEdit,
+  onOpenPage,
   onSave,
   onFilesOpened,
   onImported,
@@ -185,6 +198,7 @@ function CanvasPanel({
   | "exportExtras"
   | "onEditElement"
   | "onUserEdit"
+  | "onOpenPage"
   | "onSave"
   | "onFilesOpened"
   | "onImported"
@@ -240,6 +254,7 @@ function CanvasPanel({
   const setAssetBaseUrl = useCanvasStore((s) => s.setAssetBaseUrl);
   const setPageBaseUrl = useCanvasStore((s) => s.setPageBaseUrl);
   const setReadOnly = useCanvasStore((s) => s.setReadOnly);
+  const setOnOpenPage = useCanvasStore((s) => s.setOnOpenPage);
   const { importFiles } = useCanvasImport({ onImported });
   const [dropping, setDropping] = useState(false);
 
@@ -255,6 +270,10 @@ function CanvasPanel({
     setReadOnly(readOnly);
     return () => setReadOnly(false);
   }, [readOnly, setReadOnly]);
+  useEffect(() => {
+    setOnOpenPage(onOpenPage ?? null);
+    return () => setOnOpenPage(null);
+  }, [onOpenPage, setOnOpenPage]);
 
   // Open = hand the raw files to the host (upload) + preview what we can import.
   const openFiles = (files: FileList) => {

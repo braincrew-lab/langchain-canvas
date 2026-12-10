@@ -26,7 +26,9 @@ export * from "./transports";
 
 // store + hooks
 export { CanvasProvider, useCanvasStore, useCanvasStoreApi, createCanvasStore } from "./hooks/useCanvasStore";
-export type { CanvasStore, ChatMessage, IframeCommand, UserEditHandler, CanvasProviderProps } from "./hooks/useCanvasStore";
+export type { CanvasStore, ChatMessage, IframeCommand, UserEditHandler, OpenPageHandler, PendingPageFragment, CanvasProviderProps } from "./hooks/useCanvasStore";
+export { resolvePageLink } from "./client/pageLinks";
+export type { CanvasPageLink } from "./client/pageLinks";
 export { useCanvasStream } from "./hooks/useCanvasStream";
 export type { UseCanvasStreamOptions } from "./hooks/useCanvasStream";
 export { useCanvasReplay } from "./hooks/useCanvasReplay";

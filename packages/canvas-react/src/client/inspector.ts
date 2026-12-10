@@ -97,24 +97,70 @@ export const STYLE_PROPS = [
  *  anchors scroll to their target instead (read-only only: in edit mode a click
  *  selects the element and must not move the page); every other link and every
  *  form submit is dropped, so a page can never lead out of the canvas. Runs
- *  before anything else the inspector wires, in both modes. */
+ *  before anything else the inspector wires, in both modes.
+ *
+ *  Read-only, a relative link that is not a bare `#fragment` and names no
+ *  scheme (`about.html`, `./services.html#team`) is also handed to the host as
+ *  `open_page` — the host decides, against its own files, whether it is another
+ *  page of the canvas and opens that page's tab. The frame itself still never
+ *  navigates. The host answers a followed `#fragment` with `scroll_fragment`,
+ *  accepted only from the parent window. */
 export const NAV_GUARD_SCRIPT = `
 if (!window.__LCX_NAV_GUARD) {
 window.__LCX_NAV_GUARD = true;
+var lcxScrollTo = function (id, instant) {
+  var target = id ? (document.getElementById(id) || document.getElementsByName(id)[0]) : null;
+  (target || document.documentElement).scrollIntoView({ behavior: instant ? "auto" : "smooth", block: "start" });
+};
+// The link a click lands in: HTML <a>/<area>, SVG <a href> or <a xlink:href>,
+// including one inside an open shadow root (composedPath sees past the host).
+var LCX_XLINK = "http://www.w3.org/1999/xlink";
+var lcxLinkOf = function (e) {
+  var path = e.composedPath ? e.composedPath() : [];
+  if (!path.length) for (var n = e.target; n; n = n.parentNode) path.push(n);
+  for (var i = 0; i < path.length; i++) {
+    var el = path[i];
+    if (!el || el.nodeType !== 1) continue;
+    if ((el.localName === "a" || el.localName === "area") && (el.hasAttribute("href") || el.hasAttributeNS(LCX_XLINK, "href"))) return el;
+  }
+  return null;
+};
 document.addEventListener("click", function (e) {
-  var t = e.target;
-  var a = t instanceof Element ? t.closest("a[href]") : null;
+  var a = lcxLinkOf(e);
   if (!a) return;
   e.preventDefault();
   if (!window.__LCX_READONLY) return;
-  var href = a.getAttribute("href") || "";
-  if (href.charAt(0) !== "#") return;
+  var href = a.getAttribute("href");
+  if (href === null) href = a.getAttributeNS(LCX_XLINK, "href");
+  href = href || "";
+  if (href.charAt(0) !== "#") {
+    if (!/^\\s*([a-z][a-z0-9+.-]*:|[\\/\\\\]{2})/i.test(href)) {
+      parent.postMessage({ source: ${JSON.stringify(INSPECTOR_MARK)}, type: "open_page", href: href }, "*");
+    }
+    return;
+  }
   var id = "";
   try { id = decodeURIComponent(href.slice(1)); } catch (err) { id = href.slice(1); }
-  var target = id ? (document.getElementById(id) || document.getElementsByName(id)[0]) : null;
-  (target || document.documentElement).scrollIntoView({ behavior: "smooth", block: "start" });
+  lcxScrollTo(id);
 }, true);
 document.addEventListener("submit", function (e) { e.preventDefault(); }, true);
+if (window.__LCX_READONLY) {
+  window.addEventListener("message", function (e) {
+    var d = e.data;
+    if (e.source !== parent || !d || d.source !== ${JSON.stringify(INSPECTOR_MARK)} || d.type !== "scroll_fragment") return;
+    if (typeof d.id !== "string") return;
+    // A link to this same page scrolls like a bare #fragment.
+    if (d.smooth) { lcxScrollTo(d.id); return; }
+    // A page just opened lands on its fragment the way a browser does: at
+    // once, after its first layout (a smooth scroll started before the first
+    // frame is dropped by Chrome).
+    {
+      var id = d.id;
+      var frame = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+      frame(function () { frame(function () { lcxScrollTo(id, true); }); });
+    }
+  });
+}
 }
 `;
 

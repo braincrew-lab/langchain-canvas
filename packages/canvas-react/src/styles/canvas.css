@@ -927,6 +927,10 @@
 /* --- html renderer (base substrate) ------------------------------------------- */
 
 .cv-html-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 10px; }
+.cv-html-notice {
+  flex: none; padding: 8px 14px; border: 1px solid var(--cv-border); border-radius: 10px;
+  background: var(--cv-surface); font-size: 13px; color: var(--cv-muted);
+}
 .cv-a11y {
   position: relative; flex: none; padding: 12px 34px 12px 16px;
   border: 1px solid var(--cv-border); border-radius: 10px; background: var(--cv-surface);
