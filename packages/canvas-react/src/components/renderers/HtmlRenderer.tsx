@@ -388,6 +388,13 @@ export function HtmlRenderer({
   const [missingPage, setMissingPage] = useState<string | null>(null);
   const [loadedSrcDoc, setLoadedSrcDoc] = useState<string | null>(null);
   const pageFragment = useCanvasStore((s) => s.pageFragment);
+  // The renderer can be reused across html tabs: a note about another page's
+  // link does not follow the reader to this one.
+  const [noticeFor, setNoticeFor] = useState(artifact.id);
+  if (noticeFor !== artifact.id) {
+    setNoticeFor(artifact.id);
+    setMissingPage(null);
+  }
 
   // A single-node edit made *inside* the iframe is already reflected there, so we
   // keep the same srcDoc (no reload/flicker). Only tree-changing edits (structural
@@ -506,10 +513,13 @@ export function HtmlRenderer({
       if (!link) return;
       const state = api.getState();
       if (link.path === artifact.id) {
-        state.openPage(artifact.id, link.fragment ?? "");
+        iframeRef.current?.contentWindow?.postMessage(
+          { source: INSPECTOR_MARK, type: "scroll_fragment", id: link.fragment ?? "", smooth: true },
+          "*",
+        );
         return;
       }
-      const exists = Boolean(state.canvas.artifacts[link.path]);
+      const exists = state.canvas.artifacts[link.path]?.type === "html";
       if (state.onOpenPage?.({ ...link, from: artifact.id, exists }) === true) return;
       if (exists) state.openPage(link.path, link.fragment);
       else setMissingPage(link.path);

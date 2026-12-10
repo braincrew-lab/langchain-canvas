@@ -117,6 +117,52 @@ describe("navigation guard", () => {
     expect(team.scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
   });
 
+  it("a same-page scroll_fragment (smooth) scrolls like a bare #fragment", () => {
+    mount('<section id="faq"></section>', true);
+    const faq = document.getElementById("faq")!;
+    window.dispatchEvent(new MessageEvent("message", {
+      data: { source: "langchain-canvas", type: "scroll_fragment", id: "faq", smooth: true },
+      source: window.parent,
+    }));
+    expect(faq.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+  });
+
+  it("an SVG link (href or xlink:href) is cancelled and handled like any link", () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    mount(
+      '<svg><a id="s1" href="about.html"><text id="t1">a</text></a>' +
+        '<a id="s2" xlink:href="https://example.com/"><rect id="r2"></rect></a></svg>',
+      true,
+    );
+    // jsdom's HTML parser drops the namespace on `xlink:href`; set it the way a browser parses it.
+    const s2 = document.getElementById("s2")!;
+    s2.removeAttribute("xlink:href");
+    s2.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", "https://example.com/");
+    expect(click(document.getElementById("t1")!).defaultPrevented).toBe(true);
+    expect(click(document.getElementById("r2")!).defaultPrevented).toBe(true);
+    expect(posted.mock.calls.map((call) => call[0])).toEqual([
+      { source: "langchain-canvas", type: "open_page", href: "about.html" },
+    ]);
+    posted.mockRestore();
+  });
+
+  it("a link inside an open shadow root is cancelled and handled", () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    mount('<div id="host"></div>', true);
+    const shadow = document.getElementById("host")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = '<a href="services.html#pricing"><span id="in">go</span></a>';
+    const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    shadow.getElementById("in")!.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(posted).toHaveBeenCalledWith({ source: "langchain-canvas", type: "open_page", href: "services.html#pricing" }, "*");
+    posted.mockRestore();
+  });
+
+  it("an image-map area is cancelled too", () => {
+    mount('<map name="m"><area id="ar" href="https://example.com/" shape="rect" coords="0,0,1,1"></map>', true);
+    expect(click(document.getElementById("ar")!).defaultPrevented).toBe(true);
+  });
+
   it("is part of the injected inspector script in both modes", () => {
     const page = "<!doctype html><html><body></body></html>";
     expect(withInspector(page)).toContain(NAV_GUARD_SCRIPT);

@@ -158,8 +158,9 @@ export interface CanvasStore {
   setActiveArtifact: (id: string) => void;
   /** Close a tab without deleting its file; selecting it again reopens it. */
   closeArtifact: (id: string) => void;
-  /** Show the page `id` (reopening a closed tab) and, with a `fragment`,
-   *  scroll it to that element once it is on screen. */
+  /** Show the page `id` (reopening a closed tab) and, with a `fragment` and
+   *  an html page, scroll it to that element once it is on screen. Switching
+   *  to another tab first drops the pending fragment. */
   openPage: (id: string, fragment?: string | null) => void;
   /** Drop the pending fragment once its page has scrolled to it. */
   clearPageFragment: (seq: number) => void;
@@ -317,6 +318,9 @@ function restore(set: (fn: (s: CanvasStore) => Partial<CanvasStore>) => void, ge
     setBusy: (value) => set({ isBusy: value }),
     setActiveArtifact: (id) => set((state) => ({
       canvas: { ...state.canvas, activeId: id },
+      // A fragment waits only for the page it was meant for; switching
+      // elsewhere drops it (`openPage` sets it again after switching).
+      pageFragment: state.pageFragment?.artifactId === id ? state.pageFragment : null,
       closedArtifactIds: state.closedArtifactIds.includes(id)
         ? state.closedArtifactIds.filter((closed) => closed !== id)
         : state.closedArtifactIds,
@@ -338,7 +342,8 @@ function restore(set: (fn: (s: CanvasStore) => Partial<CanvasStore>) => void, ge
     openPage: (id, fragment) => {
       get().setActiveArtifact(id);
       set((state) => ({
-        pageFragment: fragment
+        // Only an html page has elements to scroll to.
+        pageFragment: fragment && state.canvas.artifacts[id]?.type === "html"
           ? { artifactId: id, fragment, seq: (state.pageFragment?.seq ?? 0) + 1 }
           : null,
       }));
