@@ -27,6 +27,7 @@ import type { RendererProps } from "../../registry/registry";
 import { useChrome, useLabels } from "../chrome";
 import { scrollOffsetOf, useScrollMemory } from "../../hooks/scrollMemory";
 import { deriveAssetOrigin, withCspPrefix } from "./csp-prefix";
+import { withScrollableBody } from "./pageViewport";
 
 const DEVICES = [
   { id: "desktop", label: "Desktop", width: "100%" },
@@ -307,15 +308,6 @@ function checkA11y(html: string): string[] {
 
 const SLIDE_W = 1280;
 
-// Force a web artifact's document to scroll even when its own CSS says
-// `body{overflow:hidden}` (common in slide-derived templates). Injected only for
-// non-slide artifacts, as the very last <style> so `!important` wins the cascade.
-const SCROLL_FIX =
-  "<style>html,body{overflow:auto!important;height:auto!important;min-height:100%!important}</style>";
-function withScrollableBody(html: string): string {
-  const i = html.lastIndexOf("</body>");
-  return i === -1 ? html + SCROLL_FIX : html.slice(0, i) + SCROLL_FIX + html.slice(i);
-}
 
 /** Fit a fixed-aspect slide's design width into the available column, returning
  *  the scale factor and the design height for a given `ratio` (e.g. "16:9"). */

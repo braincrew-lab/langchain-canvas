@@ -12,6 +12,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - A web page and a paged viewer (PDF / Office pages) fill the panel edge to edge instead of sitting in a padded, framed inset. The tablet and mobile preview widths still show the page as a card on the stage colour.
 - Motion is shorter and token-driven: a tab switch crossfades the body only (160ms), the header no longer replays its entrance.
 
+### Fixed
+
+- A web page wider than the frame (a `width:100%` block with a margin, a fixed-width table, a `100vw` hero) is no longer cut off at the frame's right edge. The scroll fix for templates that hide overflow made `body` the scroll container, so wide content was clipped and its horizontal scrollbar sat at the very end of the document; the document now scrolls on the viewport (`html`) and `body` stays `overflow: visible`, so the frame scrolls sideways like a browser tab. A Chromium gate (`pageViewport.browser.test.ts`, `CANVAS_BROWSER_GATE=1`) checks four page shapes at 360-1180px frame widths: nothing drawn lies outside the scrollable width and every edge can be scrolled to.
+
 ### Added
 
 - Theme tokens for shape and motion: `--cv-hover`, `--cv-border-strong`, `--cv-accent-contrast`, `--cv-focus`, `--cv-radius-sm`, `--cv-radius-xs`, `--cv-control`, `--cv-tab-height`, `--cv-shadow-pop`, `--cv-body-padding`, `--cv-stage-bg`, `--cv-ease`, `--cv-ease-out`, `--cv-duration-fast`, `--cv-duration`, `--cv-duration-slow`. Durations are 0 under `prefers-reduced-motion: reduce`. See "Theme and motion" in the getting-started guide.
