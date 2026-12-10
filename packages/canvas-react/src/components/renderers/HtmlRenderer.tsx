@@ -25,6 +25,7 @@ import type { IframeCommand } from "../../store/store";
 import { useCanvasStore, useCanvasStoreApi } from "../../hooks/useCanvasStore";
 import type { RendererProps } from "../../registry/registry";
 import { useChrome, useLabels } from "../chrome";
+import { scrollOffsetOf, useScrollMemory } from "../../hooks/scrollMemory";
 import { deriveAssetOrigin, withCspPrefix } from "./csp-prefix";
 
 const DEVICES = [
@@ -387,6 +388,16 @@ export function HtmlRenderer({
   const [a11y, setA11y] = useState<string[] | null>(null);
   const [missingPage, setMissingPage] = useState<string | null>(null);
   const [loadedSrcDoc, setLoadedSrcDoc] = useState<string | null>(null);
+  // The frame stays transparent until its first load (no white flash of an
+  // empty page); a fallback reveals it should a load event never arrive.
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    if (painted) return;
+    const timer = setTimeout(() => setPainted(true), 1500);
+    return () => clearTimeout(timer);
+  }, [painted]);
+  const scrollMemory = useScrollMemory();
+  const restoredFor = useRef<string | null>(null);
   const pageFragment = useCanvasStore((s) => s.pageFragment);
   // The renderer can be reused across html tabs: a note about another page's
   // link does not follow the reader to this one.
@@ -459,6 +470,21 @@ export function HtmlRenderer({
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data;
       if (data?.source !== INSPECTOR_MARK) return;
+      if (data.type === "viewer_scroll") {
+        const offset = scrollOffsetOf(data.y);
+        if (offset !== null) scrollMemory?.set(`frame:${artifact.id}`, offset);
+        return;
+      }
+      // Keys a read-only page hands back are replayed on the frame element so
+      // they bubble through the host like a key pressed on the panel itself.
+      if (data.type === "viewer_key" && api.getState().readOnly) {
+        if (data.key !== "\\") return;
+        iframeRef.current?.dispatchEvent(new KeyboardEvent("keydown", {
+          key: "\\", code: "Backslash", bubbles: true, cancelable: true,
+          metaKey: data.metaKey === true, ctrlKey: data.ctrlKey === true, shiftKey: data.shiftKey === true,
+        }));
+        return;
+      }
       if (data.type === "viewer_escape" && api.getState().readOnly) {
         iframeRef.current?.dispatchEvent(new KeyboardEvent("keydown", {
           key: "Escape", code: "Escape", bubbles: true, cancelable: true,
@@ -526,7 +552,19 @@ export function HtmlRenderer({
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [artifact.id, setSelections, applyEvent, api]);
+  }, [artifact.id, setSelections, applyEvent, api, scrollMemory]);
+
+  // Coming back to a page: once its frame has loaded, return to where the
+  // reader was (a pending link fragment wins; it is handled just below).
+  useEffect(() => {
+    if (mode !== "design" || loadedSrcDoc !== srcDoc || restoredFor.current === artifact.id) return;
+    restoredFor.current = artifact.id;
+    const pending = api.getState().pageFragment;
+    if (pending && pending.artifactId === artifact.id) return;
+    const offset = scrollMemory?.get(`frame:${artifact.id}`);
+    if (!offset) return;
+    iframeRef.current?.contentWindow?.postMessage({ source: INSPECTOR_MARK, type: "restore_scroll", y: offset }, "*");
+  }, [artifact.id, mode, loadedSrcDoc, srcDoc, api, scrollMemory]);
 
   // A followed link's fragment scrolls once this page's frame has loaded.
   useEffect(() => {
@@ -844,7 +882,10 @@ export function HtmlRenderer({
       )}
 
       {mode === "design" ? (
-        <div className={`cv-html-stage${ratio ? " cv-html-stage--slide" : ""}`} ref={stageRef}>
+        <div
+          className={`cv-html-stage${ratio ? " cv-html-stage--slide" : ""}${showWidthSwitch && device !== "desktop" ? " cv-html-stage--device" : ""}`}
+          ref={stageRef}
+        >
           {ratio ? (
             // Scaled slide: the iframe lays out at its full design size, then a
             // transform shrinks it to fit; a sized wrapper reserves the scaled box
@@ -852,22 +893,22 @@ export function HtmlRenderer({
             <div style={{ width: slide.width * slide.scale, height: slide.height * slide.scale, flex: "0 0 auto" }}>
               <iframe
                 ref={iframeRef}
-                className="cv-html"
+                className={`cv-html${painted ? "" : " is-loading"}`}
                 title={artifact.title}
                 srcDoc={srcDoc}
                 sandbox="allow-scripts"
-                onLoad={(event) => { repaintFrame(event.currentTarget); setLoadedSrcDoc(srcDoc); }}
+                onLoad={(event) => { repaintFrame(event.currentTarget); setLoadedSrcDoc(srcDoc); setPainted(true); }}
                 style={{ width: slide.width, height: slide.height, transform: `scale(${slide.scale})`, transformOrigin: "top left" }}
               />
             </div>
           ) : (
             <iframe
               ref={iframeRef}
-              className="cv-html"
+              className={`cv-html${painted ? "" : " is-loading"}`}
               title={artifact.title}
               srcDoc={srcDoc}
               sandbox="allow-scripts"
-              onLoad={(event) => { repaintFrame(event.currentTarget); setLoadedSrcDoc(srcDoc); }}
+              onLoad={(event) => { repaintFrame(event.currentTarget); setLoadedSrcDoc(srcDoc); setPainted(true); }}
               style={{ width: showWidthSwitch ? DEVICES.find((d) => d.id === device)!.width : "100%" }}
             />
           )}

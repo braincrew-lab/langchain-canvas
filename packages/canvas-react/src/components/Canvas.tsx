@@ -8,7 +8,7 @@
  * component only owns view-local concerns (which tab, which version).
  */
 
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Artifact } from "../protocol/artifacts";
 import { versionRail } from "../client/reconcile";
@@ -27,6 +27,8 @@ import type { OpenPageHandler } from "../store/store";
 import { ChromeProvider, useChrome, useLabels, type CanvasChrome, type CanvasLabels } from "./chrome";
 import type { CanvasElementSelectionProps } from "../protocol/elements";
 import { ElementSelectionContext } from "../hooks/elementSelection";
+import { ScrollMemoryContext, type ScrollMemory } from "../hooks/scrollMemory";
+import { useTabStrip } from "../hooks/useTabStrip";
 
 const ACCEPT = IMPORTABLE_EXTENSIONS.join(",");
 
@@ -219,6 +221,8 @@ function CanvasPanel({
   const tabs = useMemo(() => visibleTabs(order).filter((id) => !closedArtifactIds.includes(id)), [order, closedArtifactIds]);
   const tabListRef = useRef<HTMLElement>(null);
   const focusAfterClose = useRef<string | null>(null);
+  const newTabs = useTabStrip(tabs, tabListRef);
+  const [scrollMemory] = useState<ScrollMemory>(() => new Map());
   useEffect(() => {
     const focusId = focusAfterClose.current;
     focusAfterClose.current = null;
@@ -341,14 +345,20 @@ function CanvasPanel({
 
   const versions = versionRail(history[active.id] ?? [active]);
   const showSelection = Boolean(onEditElement) && selections.length > 0 && selections[0].artifactId === active.id;
+  const writing = busy || active.status === "streaming";
 
   return (
     <aside className="cv-canvas" {...dropProps}>
       {dropOverlay}
+      {writing && <div className="cv-progress" aria-hidden="true" />}
       {(tabs.length > 1 || chrome.tabClose) && (
         <nav ref={tabListRef} className="cv-tabs" role="tablist">
           {tabs.map((id, index) => (
-            <div key={id} className={`cv-tab-item${id === activeId ? " is-active" : ""}`} role="presentation">
+            <div
+              key={id}
+              className={`cv-tab-item${id === activeId ? " is-active" : ""}${newTabs.has(id) ? " is-new" : ""}`}
+              role="presentation"
+            >
               <button
                 type="button"
                 role="tab"
@@ -376,14 +386,17 @@ function CanvasPanel({
         </nav>
       )}
 
-      {/* key by id so per-artifact view state (which version) resets on tab switch */}
-      <ArtifactView
-        key={active.id}
-        artifact={active}
-        versions={versions}
-        busyLabel={busyLabel ?? labels.busy}
-        exportExtras={exportExtras}
-      />
+      {/* key by id so per-artifact view state (which version) resets on tab switch;
+          the reading position survives through the scroll memory */}
+      <ScrollMemoryContext.Provider value={scrollMemory}>
+        <ArtifactView
+          key={active.id}
+          artifact={active}
+          versions={versions}
+          busyLabel={busyLabel ?? labels.busy}
+          exportExtras={exportExtras}
+        />
+      </ScrollMemoryContext.Provider>
 
       {showSelection && onEditElement && (
         <>
@@ -420,6 +433,7 @@ function ArtifactView({
   const showVersions = versions.length > 1 && (chrome.fileVersions || artifact.type !== "file");
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  useBodyScrollMemory(artifact.id, bodyRef);
   const shown = viewIndex === null ? artifact : versions[viewIndex];
   // Historical snapshots are read-only: edits target the id's latest artifact,
   // so allowing them while viewing an old version would corrupt head silently.
@@ -501,6 +515,24 @@ function ArtifactView({
       </div>
     </>
   );
+}
+
+/**
+ * Keep the body's reading position per document: restore it before the first
+ * paint of a tab, store it when the tab is left. Web pages scroll inside their
+ * frame and are remembered by the HTML renderer instead.
+ */
+function useBodyScrollMemory(artifactId: string, bodyRef: React.RefObject<HTMLDivElement | null>) {
+  const memory = useContext(ScrollMemoryContext);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!memory || !body) return;
+    const saved = memory.get(`body:${artifactId}`);
+    if (saved) body.scrollTop = saved;
+    return () => {
+      memory.set(`body:${artifactId}`, body.scrollTop);
+    };
+  }, [artifactId, bodyRef, memory]);
 }
 
 /** Undo / redo for user edits, plus the ⌘Z / ⌘⇧Z (Ctrl on Windows) shortcuts. */

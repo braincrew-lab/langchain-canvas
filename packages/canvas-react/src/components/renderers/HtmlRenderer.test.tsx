@@ -420,3 +420,43 @@ describe("canvas store page fragments", () => {
     expect(store.getState().pageFragment).toBeNull();
   });
 });
+
+describe("HtmlRenderer viewer bridge", () => {
+  const post = (frame: HTMLIFrameElement, data: Record<string, unknown>) =>
+    act(() => window.dispatchEvent(new MessageEvent("message", {
+      source: frame.contentWindow,
+      data: { source: "langchain-canvas", ...data },
+    })));
+
+  it("replays the panel toggle key from its own read-only frame on the frame element", () => {
+    mount(true);
+    const frame = host!.querySelector("iframe")!;
+    const keys: { key: string; ctrl: boolean; meta: boolean }[] = [];
+    host!.addEventListener("keydown", (event) => keys.push({ key: event.key, ctrl: event.ctrlKey, meta: event.metaKey }));
+    post(frame, { type: "viewer_key", key: "a", ctrlKey: true });
+    act(() => window.dispatchEvent(new MessageEvent("message", {
+      source: window,
+      data: { source: "langchain-canvas", type: "viewer_key", key: "\\", ctrlKey: true },
+    })));
+    expect(keys).toEqual([]);
+    post(frame, { type: "viewer_key", key: "\\", ctrlKey: true, metaKey: "yes" });
+    expect(keys).toEqual([{ key: "\\", ctrl: true, meta: false }]);
+  });
+
+  it("ignores the panel toggle key from an editable frame", () => {
+    mount(false);
+    const frame = host!.querySelector("iframe")!;
+    const keys: string[] = [];
+    host!.addEventListener("keydown", (event) => keys.push(event.key));
+    post(frame, { type: "viewer_key", key: "\\", ctrlKey: true });
+    expect(keys).toEqual([]);
+  });
+
+  it("keeps the frame transparent until its first load", () => {
+    mount(true);
+    const frame = host!.querySelector("iframe")!;
+    expect(frame.classList.contains("is-loading")).toBe(true);
+    act(() => frame.dispatchEvent(new Event("load")));
+    expect(frame.classList.contains("is-loading")).toBe(false);
+  });
+});

@@ -145,9 +145,18 @@ document.addEventListener("click", function (e) {
 }, true);
 document.addEventListener("submit", function (e) { e.preventDefault(); }, true);
 if (window.__LCX_READONLY) {
+  var lcxFrame = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
   window.addEventListener("message", function (e) {
     var d = e.data;
-    if (e.source !== parent || !d || d.source !== ${JSON.stringify(INSPECTOR_MARK)} || d.type !== "scroll_fragment") return;
+    if (e.source !== parent || !d || d.source !== ${JSON.stringify(INSPECTOR_MARK)}) return;
+    // The host hands back where the reader was when this page was last open.
+    if (d.type === "restore_scroll") {
+      if (typeof d.y !== "number" || !isFinite(d.y) || d.y < 0) return;
+      var top = d.y;
+      lcxFrame(function () { lcxFrame(function () { window.scrollTo(0, top); }); });
+      return;
+    }
+    if (d.type !== "scroll_fragment") return;
     if (typeof d.id !== "string") return;
     // A link to this same page scrolls like a bare #fragment.
     if (d.smooth) { lcxScrollTo(d.id); return; }
@@ -156,10 +165,18 @@ if (window.__LCX_READONLY) {
     // frame is dropped by Chrome).
     {
       var id = d.id;
-      var frame = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
-      frame(function () { frame(function () { lcxScrollTo(id, true); }); });
+      lcxFrame(function () { lcxFrame(function () { lcxScrollTo(id, true); }); });
     }
   });
+  // Report the reading position (throttled) so a tab switch can come back to it.
+  var lcxScrollTimer = null;
+  window.addEventListener("scroll", function () {
+    if (lcxScrollTimer !== null) return;
+    lcxScrollTimer = setTimeout(function () {
+      lcxScrollTimer = null;
+      parent.postMessage({ source: ${JSON.stringify(INSPECTOR_MARK)}, type: "viewer_scroll", y: Math.round(window.scrollY || 0) }, "*");
+    }, 120);
+  }, { passive: true });
 }
 }
 `;
@@ -356,11 +373,16 @@ const INSPECTOR_SCRIPT = `
         subtree: true, childList: true, attributes: true, attributeFilter: ["src"]
       });
     }
-    // Read-only frames expose only a user Escape action, never editing commands.
+    // Read-only frames expose only user keyboard actions (Escape, and the
+    // Mod+\\ panel toggle), never editing commands.
     if (window.__LCX_READONLY) {
       window.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && e.isTrusted && !e.defaultPrevented) {
+        if (!e.isTrusted || e.defaultPrevented) return;
+        if (e.key === "Escape") {
           parent.postMessage({ source: MARK, type: "viewer_escape" }, "*");
+        } else if (e.key === "\\\\" && (e.metaKey || e.ctrlKey) && !e.altKey) {
+          e.preventDefault();
+          parent.postMessage({ source: MARK, type: "viewer_key", key: "\\\\", metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }, "*");
         }
       });
       return;
