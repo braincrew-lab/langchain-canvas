@@ -73,6 +73,8 @@ Stored Office files use read-only viewers: server-rendered pages for Word and pr
 
 Read-only HTML frames keep the `allow-scripts` sandbox without same-origin access. They reject edit messages and forward Escape to the host so an expanded viewer can close without enabling editing.
 
+A relative link between root pages of the canvas (`<a href="about.html#team">` in `index.html`) opens that page's tab and scrolls to the fragment; the frame itself never navigates, and external links stay blocked. A missing page shows a short note. Hosts with their own tabs pass `onOpenPage={(link) => …}` and return `true` to take over (`link` is `{ path, fragment, from, exists }`, already validated).
+
 ### Office element references
 
 Hosts opt into reference selection with `selectionMode="elements"`, `loadElements`, `onAddElement`, and controlled `selectedElements`. This does not enable editing. `loadElements({ path, revision, signal })` returns a `CanvasElementCollection` for that exact revision; Word/PPT overlays use normalized top-left `bounds` on the rendered page, while Excel stages the actual sheet name and selected A1 range. `onAddElement(reference, element)` lets the host display removable composer chips and send identity-only references with its next chat request. The host owns authenticated metadata loading, attachment lifetime, publication pins, server validation, and accepted-send clearing. Never infer native paragraph or shape identity from image coordinates alone. Read-only HTML keeps its existing inspector-disabled sandbox.
