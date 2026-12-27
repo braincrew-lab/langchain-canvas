@@ -69,7 +69,10 @@ def _number_in(text: str) -> str | None:
     found = _DECIMAL.fullmatch(text)
     if found is None:
         return None
-    num = float(text)
+    try:
+        num = float(text)
+    except ValueError:  # a host's own text type may refuse to be a number
+        return None
     if not math.isfinite(num):
         return None
     shown = _number_text(num)

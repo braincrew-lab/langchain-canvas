@@ -105,6 +105,24 @@ def test_ids_that_look_like_numbers_export_to_xlsx(text: str):
     assert (ws["A2"].value, ws["A2"].data_type) == (text, "s")
 
 
+class _NeverANumber(str):
+    """A host's text that refuses to be read as a number."""
+
+    def __float__(self) -> float:
+        raise ValueError("not a number")
+
+    def __str__(self) -> str:
+        return self
+
+    def strip(self, chars: str | None = None, /) -> str:
+        return _NeverANumber(super().strip(chars))
+
+
+def test_a_text_that_refuses_to_be_a_number_is_compared_as_text():
+    assert same_cell_content(_NeverANumber("80"), {"v": "80"})
+    assert not same_cell_content(_NeverANumber("80.0"), {"v": 80})
+
+
 def test_project_prefers_formula_source_and_extends_rows():
     sheet = _sheet(
         [
