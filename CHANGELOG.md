@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.61] — 2026-12-27
+
 ### Fixed
 
 - A table whose edited grid holds a text such as `1e234567`, `7E400` or `Infinity` (part numbers, hex ids) exports to `.xlsx` again; the merge of `rows` and `sheet` read it as a number and raised `OverflowError`. Both merges (`table_merge.py`, `tableMerge.ts`) now take only a plain decimal within the float range for a number. Two different ids no longer read as the same cell when a float would make them equal (`7E400` and `1e234567`, digit strings longer than 15), so an agent's change to such an id is kept.
