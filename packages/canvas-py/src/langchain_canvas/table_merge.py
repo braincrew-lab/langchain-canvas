@@ -28,10 +28,18 @@ reconciled.
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 #: Keys of a grid cell object that carry the value; the rest is styling.
 _VALUE_KEYS = ("v", "m", "ct", "f", "qp", "spl")
+
+#: A plain decimal, the only text that can equal a number. ``float()`` and the browser's
+#: ``Number()`` each accept more (``1_000``, ``inf``; ``0x1F``), and not the same more.
+_DECIMAL = re.compile(r"[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+#: Digits a float always keeps; a longer text may be an id that a float would round.
+_EXACT_DIGITS = 15
 
 
 def _is_formula(value: Any) -> bool:
@@ -45,19 +53,35 @@ def _normalized_value(value: Any) -> str | None:
         return None
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, (int, float)):
-        return _number_text(float(value))
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return _number_text(value) if math.isfinite(value) else None
     text = str(value).strip()
     if not text:
         return None
+    return _number_in(text) or text
+
+
+def _number_in(text: str) -> str | None:
+    """The number a text stands for, or ``None`` when it is only a text: an id such as
+    ``7E400`` or ``12345678901234567890`` must not turn into another number."""
+    found = _DECIMAL.fullmatch(text)
+    if found is None:
+        return None
     try:
-        return _number_text(float(text))
-    except ValueError:
-        return text
+        num = float(text)
+    except ValueError:  # a host's own text type may refuse to be a number
+        return None
+    if not math.isfinite(num):
+        return None
+    shown = _number_text(num)
+    digits = found.group(1).replace(".", "").lstrip("0")
+    return shown if len(digits) <= _EXACT_DIGITS or shown == text else None
 
 
 def _number_text(num: float) -> str:
-    return str(int(num)) if num == int(num) else str(num)
+    return str(int(num)) if num.is_integer() else str(num)
 
 
 def _normalized_formula(f: Any) -> str | None:

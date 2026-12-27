@@ -20,9 +20,12 @@ import io
 import math
 import re
 from bisect import bisect_left
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from types import SimpleNamespace
 from typing import Any
+
+from .xlsx_dates import MAX_FORMAT_LENGTH, format_moment, is_day_name_format
 
 #: Excel's default (Office) theme palette, indexed as the file reports it.
 #: Real spreadsheets colour most cells by theme index + tint rather than a
@@ -67,12 +70,15 @@ _MAX_COLUMN_INDEX = 16383  # Excel's last column (XFD) and row, 0-based; an anch
 _MAX_ROW_INDEX = 1048575  # past them is cut back so one cannot cost a whole sheet of math
 _MAX_BOXED_ANCHORS = 500  # pictures and charts a read-only preview places per workbook
 
-_MONTHS_LONG = ["January", "February", "March", "April", "May", "June",
-                "July", "August", "September", "October", "November", "December"]
-_MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-_DATE_TOKENS = re.compile(r"yyyy|yy|mmmm|mmm|mm|m|dd|d|hh|h|ss")
 _ESCAPED = re.compile(r"\\(.)")
+_QUOTED = re.compile(r'"[^"]*"')
+_MOMENTS = (date, time, timedelta)  # a datetime is a date
+
+
+def _format_code(cell: Any) -> str:
+    """A cell's number format as the file writes it; one longer than Excel allows is none."""
+    code = cell.number_format or ""
+    return code if len(code) <= MAX_FORMAT_LENGTH else "General"
 
 
 def _number_format(cell: Any) -> str:
@@ -83,7 +89,7 @@ def _number_format(cell: Any) -> str:
     openpyxl keeps them, so drop them here or every escaped format reads
     differently on the two sides.
     """
-    return _ESCAPED.sub(r"\1", cell.number_format or "")
+    return _ESCAPED.sub(r"\1", _format_code(cell))
 
 
 def _round(value: float) -> int:
@@ -149,10 +155,8 @@ def _display(value: Any) -> str:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, datetime):
-        return _format_date(value, "yyyy-mm-dd")
-    if isinstance(value, date):
-        return _format_date(datetime(value.year, value.month, value.day), "yyyy-mm-dd")
+    if isinstance(value, (date, timedelta)):
+        return format_moment(value, None)
     if isinstance(value, float):
         return _js_number(value)
     return str(value)
@@ -171,16 +175,20 @@ def _format_number(value: float, num_fmt: str | None) -> str:
     """Render a number the way its Excel number format would — thousands
     separators, fixed decimals, percent, and a leading currency symbol. Not a
     full format engine, but it covers the everyday patterns so cells read like
-    the source ("1,234.50", "15.6%", "$1,000") instead of a bare "1234.5"."""
+    the source ("1,234.50", "15.6%", "$1,000") instead of a bare "1234.5".
+    A comma after the last digit shows thousands ("#,##0,"), two show millions."""
     fmt = num_fmt if num_fmt and num_fmt != "General" else ""
     if not fmt:
         return _js_number(value)
-    found = re.search(r"\.([0#]+)", fmt)
+    pattern = _QUOTED.sub("", fmt)
+    found = re.search(r"\.([0#]+)", pattern)
     decimals = len(found.group(1)) if found else 0
-    if "%" in fmt:
-        return f"{value * 100:.{decimals}f}%"
-    thousands = re.search(r"[#0],[#0]", fmt) is not None
-    out = f"{value:,.{decimals}f}" if thousands else f"{value:.{decimals}f}"
+    scale = re.search(r"[0#?](,+)(?![0#?,])", pattern)
+    commas = len(scale.group(1)) if scale else 0
+    if "%" in pattern:
+        return _fixed(value, decimals, percent=True, commas=commas) + "%"
+    thousands = re.search(r"[#0],[#0]", pattern) is not None
+    out = _fixed(value, decimals, grouped=thousands, commas=commas)
     currency = re.search(r"[$₩€£¥]", fmt)
     if currency:
         symbol = currency.group(0)
@@ -188,21 +196,15 @@ def _format_number(value: float, num_fmt: str | None) -> str:
     return out
 
 
-def _format_date(moment: datetime, num_fmt: str | None) -> str:
-    """Format a datetime by an Excel date pattern (yyyy/yy, mm/m, dd/d, hh/h,
-    ss). Non-token text (Korean 년/월/일 and the like) passes through."""
-    dated = bool(num_fmt) and num_fmt != "General" and re.search(r"[ymdhs]", num_fmt or "", re.I)
-    fmt = num_fmt if dated and num_fmt else "yyyy-mm-dd"
-    table = {
-        "yyyy": str(moment.year), "yy": f"{moment.year % 100:02d}",
-        "mmmm": _MONTHS_LONG[moment.month - 1], "mmm": _MONTHS_SHORT[moment.month - 1],
-        "mm": f"{moment.month:02d}", "m": str(moment.month),
-        "dd": f"{moment.day:02d}", "d": str(moment.day),
-        "hh": f"{moment.hour:02d}", "h": str(moment.hour),
-        "ss": f"{moment.second:02d}",
-    }
-    # Longest tokens first so "yyyy" wins over "yy", "mmmm" over "mm".
-    return _DATE_TOKENS.sub(lambda t: table.get(t.group(0), t.group(0)), fmt)
+def _fixed(
+    value: float, decimals: int, *, grouped: bool = False, percent: bool = False, commas: int = 0
+) -> str:
+    """A number with fixed decimals, rounded as Excel does: from the 15 digits it keeps,
+    a half away from zero. ``commas`` divides by a thousand each."""
+    with localcontext() as context:
+        context.rounding = ROUND_HALF_UP
+        number = Decimal(f"{value:.15g}").scaleb((2 if percent else 0) - 3 * commas)
+        return f"{number:{',' if grouped else ''}.{decimals}f}"
 
 
 def _styled(cell: Any, default_style: Any) -> bool:
@@ -216,6 +218,26 @@ def _styled(cell: Any, default_style: Any) -> bool:
     """
     style = getattr(cell, "_style", None)
     return style is not None and style != default_style
+
+
+def _moment_text(cell: Any, moment: Any) -> str:
+    """A date, time or duration as the cell's own format shows it."""
+    return format_moment(moment, _format_code(cell), cell.parent.parent.epoch)
+
+
+def _number_text(cell: Any, number: float, num_fmt: str | None) -> str:
+    """A number as the cell's own format shows it, a day name among them."""
+    if num_fmt and is_day_name_format(_format_code(cell)):
+        from openpyxl.utils.datetime import from_excel  # type: ignore[import-untyped]
+
+        try:
+            return _moment_text(cell, from_excel(number, cell.parent.parent.epoch))
+        except (OverflowError, ValueError):
+            pass  # no such day
+    try:
+        return _format_number(float(number), num_fmt)
+    except OverflowError:
+        return str(number)  # a whole number past the float range, which Excel never writes
 
 
 def _cell_value(cell: Any, cached: Any, styled: bool) -> dict[str, Any] | None:
@@ -234,16 +256,16 @@ def _cell_value(cell: Any, cached: Any, styled: bool) -> dict[str, Any] | None:
         v["f"] = raw
         v["v"] = _display(result)
         if isinstance(result, (int, float)) and not isinstance(result, bool):
-            v["m"] = _format_number(float(result), num_fmt)
+            v["m"] = _number_text(cell, result, num_fmt)
+        elif isinstance(result, _MOMENTS):
+            v["m"] = _moment_text(cell, result)
     elif isinstance(result, (int, float)) and not isinstance(result, bool):
         v["v"] = _number(result)
         # show "1,234.50"/"15.6%"/"$1,000", not "1234.5"
-        v["m"] = _format_number(float(result), num_fmt)
+        v["m"] = _number_text(cell, result, num_fmt)
         v["ct"] = {"fa": num_fmt or "General", "t": "n"}
-    elif isinstance(result, (datetime, date)) and not isinstance(result, time):
-        moment = (result if isinstance(result, datetime)
-                  else datetime(result.year, result.month, result.day))
-        v["m"] = _format_date(moment, num_fmt)
+    elif isinstance(result, _MOMENTS):
+        v["m"] = _moment_text(cell, result)
         v["v"] = v["m"]
         v["ct"] = {"fa": num_fmt or "yyyy-mm-dd", "t": "d"}
     else:
@@ -552,6 +574,8 @@ def _flat_value(value: Any) -> Any:
         return value.date().isoformat()
     if isinstance(value, date):
         return value.isoformat()
+    if isinstance(value, timedelta):
+        return _display(value)
     return str(value)
 
 

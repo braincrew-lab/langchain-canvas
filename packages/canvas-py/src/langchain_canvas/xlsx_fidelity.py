@@ -20,7 +20,7 @@ import math
 import re
 from typing import Any
 
-from .xlsx_import import INDEXED_PALETTE, _format_number, _js_number, _to_hex
+from .xlsx_import import INDEXED_PALETTE, _format_code, _format_number, _js_number, _to_hex
 
 #: Excel's eight named format colours.
 _NAMED_COLOURS = {
@@ -189,7 +189,7 @@ def _render(section: str, value: float) -> str | None:
             continue
         elif char == "@":
             return None
-        elif _DATE_TOKEN.match(char) or char in "Ee":
+        elif _DATE_TOKEN.match(char) or char in "Ee" or body[index : index + 3].lower() == "aaa":
             return None
         else:
             literal = char
@@ -271,9 +271,12 @@ def _cell_extras(cell: Any, cached: Any, v: dict[str, Any]) -> bool:
     format_coloured = False
     number = cached
     if isinstance(number, (int, float)) and not isinstance(number, bool):
-        fmt = cell.number_format or ""
+        fmt = _format_code(cell)
         if fmt and fmt != "General" and _wants_sections(fmt):
-            shown = format_number_sections(float(number), fmt)
+            try:
+                shown = format_number_sections(float(number), fmt)
+            except OverflowError:
+                shown = None  # a whole number past the float range keeps the reader's text
             if shown is not None:
                 v["m"], colour = shown
                 # The colour is decided here; Fortune's own "[Red]" check would

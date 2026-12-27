@@ -49,8 +49,24 @@ function normalizedValue(value: unknown): string | null {
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   const text = String(value).trim();
   if (text === "") return null;
+  return numberIn(text) ?? text;
+}
+
+/** A plain decimal, the only text that can equal a number. `Number()` and Python's
+ * `float()` each accept more (`0x1F`; `1_000`, `inf`), and not the same more. */
+const DECIMAL = /^[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
+/** Digits a double always keeps; a longer text may be an id that a double would round. */
+const EXACT_DIGITS = 15;
+
+/** The number a text stands for, or null when it is only a text: an id such as
+ * `7E400` or `12345678901234567890` must not turn into another number. */
+function numberIn(text: string): string | null {
+  const mantissa = DECIMAL.exec(text)?.[1];
   const num = Number(text);
-  return Number.isNaN(num) ? text : String(num);
+  if (mantissa === undefined || !Number.isFinite(num)) return null;
+  const shown = String(num);
+  const digits = mantissa.replace(".", "").replace(/^0+/, "");
+  return digits.length <= EXACT_DIGITS || shown === text ? shown : null;
 }
 
 const normalizedFormula = (f: unknown): string | null =>

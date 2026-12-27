@@ -23,6 +23,32 @@ describe("sameCellContent (type normalization — rule 4)", () => {
     expect(sameCellContent(80, { v: "80", m: "80" })).toBe(true);
     expect(sameCellContent("80", { v: 80, m: "80" })).toBe(true);
   });
+  // The Python merge (test_table_merge.py) pins the same lists.
+  it.each(["1e234567", "7E400", "-1E999", "Infinity", "inf", "nan", "1_000", "0x1F", "１２"])(
+    "compares %s as text",
+    (text) => {
+      expect(sameCellContent(text, { v: text })).toBe(true);
+      expect(sameCellContent(text, { v: `${text}0` })).toBe(false);
+    },
+  );
+  it.each([
+    ["7E400", "1e234567"],
+    ["1_000", "1000"],
+    ["0x1F", 31],
+    ["12345678901234567890", "12345678901234567891"],
+    ["0.12345678901234567890", "0.12345678901234567891"],
+  ])("never reads %s and %s as the same cell", (left, right) => {
+    expect(sameCellContent(left, { v: right })).toBe(false);
+  });
+  it.each([
+    [80, "80.0"],
+    [1500, "1.5e3"],
+    [-0.5, "-.5"],
+    [0.30000000000000004, "0.30000000000000004"],
+    [100000000000000000000, "100000000000000000000"],
+  ])("still reads %s and its text %s as equal", (number, text) => {
+    expect(sameCellContent(number, { v: text })).toBe(true);
+  });
   it("folds empty forms together", () => {
     expect(sameCellContent("", undefined)).toBe(true);
     expect(sameCellContent(null as never, { v: "" })).toBe(true);
