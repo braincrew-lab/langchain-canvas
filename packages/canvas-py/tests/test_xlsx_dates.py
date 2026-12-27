@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+import time as clock
 import zipfile
 from datetime import datetime, time
 
@@ -18,6 +19,7 @@ pytest.importorskip("openpyxl")
 from openpyxl import Workbook  # noqa: E402
 from openpyxl.utils.datetime import CALENDAR_MAC_1904  # noqa: E402
 
+from langchain_canvas.xlsx_dates import format_moment  # noqa: E402
 from langchain_canvas.xlsx_import import xlsx_sheets_and_charts, xlsx_to_sheets  # noqa: E402
 
 DAY = 45873  # 2025-08-04, a Monday
@@ -95,6 +97,14 @@ def _shown(value: object, fmt: str) -> str:
         (0.5 + 5.25 / 86400, "mm:ss.00", "00:05.25"),
         (0.5 + 59.6 / 86400, "h:mm:ss", "12:01:00"),
         (0.5 + 59 / 86400, "h:mm", "12:00"),
+        # a date alone is the day itself, however close midnight is
+        (45873.999995370374, "yyyy-mm-dd", "2025-08-04"),
+        (45873.999995370374, "[$-412]dddd", "월요일"),
+        (45873.999995370374, "yyyy-mm-dd h:mm:ss", "2025-08-05 0:00:00"),
+        # hours have no last day
+        (3000000, "[h]:mm", "72000000:00"),
+        (2958466, "[h]:mm", "71003184:00"),
+        (2958466.5, "[mm]:ss", "4260191760:00"),
         # literals
         (DAY, 'yyyy"년 "m"월 "d"일"', "2025년 8월 4일"),
         (DAY, 'yyyy"-day-"dd', "2025-day-04"),
@@ -162,6 +172,79 @@ def test_a_time_cell_is_typed_like_a_date(value: object) -> None:
     assert cell["ct"] == {"fa": "h:mm", "t": "d"}
 
 
+def _raw(cells: list[tuple[str, str]], *, epoch: datetime | None = None) -> bytes:
+    """A workbook of (value as the file stores it, format) rows, past what openpyxl writes."""
+    wb = Workbook()
+    if epoch:
+        wb.epoch = epoch
+    for row, (_, fmt) in enumerate(cells, start=1):
+        wb.active.cell(row, 1, 7).number_format = fmt
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(_bytes(wb))) as src, zipfile.ZipFile(out, "w") as dst:
+        for item in src.infolist():
+            part = src.read(item)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                for value, _ in cells:
+                    part = part.replace(b"<v>7</v>", f"<v>{value}</v>".encode(), 1)
+            dst.writestr(item, part)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("serial", "text"),
+    [("2958465", "71003160:00"), ("2958465.5", "71003172:00"), ("-3000000", "-72000000:00")],
+)
+def test_hours_have_no_last_day_in_a_1904_workbook(serial: str, text: str) -> None:
+    assert _cell(_raw([(serial, "[h]:mm")], epoch=CALENDAR_MAC_1904))["m"] == text
+
+
+def test_a_day_past_the_calendar_shows_its_number() -> None:
+    assert _cell(_raw([("3000000", "yyyy [h]:mm")]))["m"] == "3000000"
+
+
+@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("epoch", [None, CALENDAR_MAC_1904], ids=["1900", "1904"])
+def test_no_value_breaks_the_reader(epoch: datetime | None, read_only: bool) -> None:
+    values = ["0", "-1", "-0.5", "60", "2958465.9999999", "2958466", "3000000", "-3000000",
+              "999999999", "999999999.9999999", "-999999999", "1e15", "-1e15", "1e300", "1e999",
+              "-1e999", "1" + "0" * 400]
+    formats = ["General", "yyyy-mm-dd", "h:mm", "[h]:mm", "[ss].000", "yyyy [h]:mm", "[$-412]aaaa",
+               "0", "#,##0,,", "0.0%", "0,%", "#,##0;[Red]-#,##0", '0"x"', "0.00E+00",
+               "[<1]h:mm;[h]:mm"]
+    cells = [(value, fmt) for value in values for fmt in formats]
+
+    parsed, _ = xlsx_sheets_and_charts(_raw(cells, epoch=epoch), read_only=read_only)
+
+    assert len(parsed["sheets"][0]["celldata"]) == len(cells)
+
+
+@pytest.mark.parametrize("unit", ["[$", "[", '"', "\\", "[$-", "_", "h[", '"[$'])
+def test_a_format_longer_than_excel_allows_is_not_read(unit: str) -> None:
+    fmt = unit * 20_000
+    data = _raw([("1234.5", f"0{fmt}"), ("45873", f"yyyy{fmt}")])
+    plain = _raw([("1234.5", "General"), ("45873", "yyyy-mm-dd")])
+
+    def seconds(book: bytes, read_only: bool) -> float:
+        start = clock.perf_counter()
+        parsed, _ = xlsx_sheets_and_charts(book, read_only=read_only)
+        text = parsed["sheets"][0]["celldata"][0]["v"]["m"]
+        # openpyxl reads the number as a date when the format holds an ``h``.
+        assert text == ("1903-05-18" if unit == "h[" and book is data else "1234.5")
+        return clock.perf_counter() - start
+
+    for read_only in (True, False):
+        assert seconds(data, read_only) < seconds(plain, read_only) + 2
+
+
+def test_a_date_with_no_format_of_its_own_reads_in_iso_order() -> None:
+    assert format_moment(datetime(2025, 8, 4, 13, 5), "General") == "2025-08-04"
+
+
+def test_the_longest_format_excel_allows_is_read() -> None:
+    literal = "x" * (255 - len('yyyy""'))
+    assert _shown(DAY, f'yyyy"{literal}"') == f"2025{literal}"
+
+
 def test_the_last_moment_excel_knows_does_not_break_the_reader() -> None:
     assert _shown(2958465.9999999, "yyyy-mm-dd h:mm:ss").startswith("9999-12-31")
 
@@ -195,6 +278,8 @@ def test_hours_over_a_day_read_as_hours_in_the_rows() -> None:
         (-2.5, "0", "-3"),
         (1.005, "0.00", "1.01"),
         (0.125, "0%", "13%"),
+        (0.125, "0,%", "0%"),
+        (1234.5, "0,%", "123%"),
         (1e300, "0", "1" + "0" * 300),
     ],
 )

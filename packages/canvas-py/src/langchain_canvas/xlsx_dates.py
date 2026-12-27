@@ -50,6 +50,12 @@ _JAPANESE = _Names(
 _NAMES_BY_LCID = {0x0412: _KOREAN, 0x0411: _JAPANESE}
 _NAMES_BY_LANGUAGE = {"ko": _KOREAN, "ja": _JAPANESE}
 
+#: The longest format Excel saves. A longer one is not read at all: its scans could cost
+#: the square of its length.
+MAX_FORMAT_LENGTH = 255
+_CALENDAR = frozenset("ymdea")
+_CLOCK = frozenset("hns")
+
 _TOKEN = re.compile(
     r"""
       "(?P<quoted>[^"]*)"?
@@ -58,7 +64,7 @@ _TOKEN = re.compile(
     | \*(?P<fill>.)
     | \[(?P<elapsed>h+|m+|s+)\]
     | \[\$(?P<symbol>[^\]-]*)(?:-(?P<locale>[^\]]*))?\]
-    | (?P<tag>\[[^\]]*\])
+    | (?P<tag>\[[^\]]*\]|general)
     | (?P<half>am/pm|a/p)
     | (?P<date>y+|m+|d+|h+|s+|a{3,}|e+)
     | (?P<fraction>\.0+)
@@ -84,7 +90,7 @@ def _tokens(fmt: str) -> tuple[tuple[_Token, ...], _Names]:
     """
     tokens: list[_Token] = []
     names = _ENGLISH
-    for found in _TOKEN.finditer(fmt):
+    for found in _TOKEN.finditer(fmt if len(fmt) <= MAX_FORMAT_LENGTH else ""):
         kind, text = str(found.lastgroup), found.group(0)
         if kind == "end":
             break
@@ -137,6 +143,8 @@ def format_moment(value: Any, fmt: str | None, epoch: datetime | None = None) ->
 
     ``fmt`` is the format as the file writes it, escapes included. One without a date or
     time token shows the value in ISO order. ``epoch`` is the workbook's day zero.
+    A duration has no last day, so ``[h]:mm`` shows any; one past the calendar shows its
+    number of days when the format asks for a date.
     """
     from openpyxl.utils.datetime import (  # type: ignore[import-untyped]
         WINDOWS_EPOCH,
@@ -152,9 +160,16 @@ def format_moment(value: Any, fmt: str | None, epoch: datetime | None = None) ->
     if isinstance(value, timedelta) and value < timedelta(0):
         return "-" + format_moment(-value, fmt, epoch)
     decimals = max((len(token.text) - 1 for token in tokens if token.kind == "fraction"), default=0)
+    moment: Any
     if isinstance(value, timedelta):
         elapsed = _rounded(value, decimals)
-        moment = from_excel(elapsed / timedelta(days=1), epoch)
+        moment = (datetime.min + elapsed % timedelta(days=1)).time()
+        if any(token.kind in _CALENDAR for token in tokens):
+            days = elapsed / timedelta(days=1)
+            try:
+                moment = from_excel(days, epoch)
+            except (OverflowError, ValueError):
+                return f"{days:.15g}"
     else:
         moment = value
         if isinstance(value, date) and not isinstance(value, datetime):
@@ -165,12 +180,13 @@ def format_moment(value: Any, fmt: str | None, epoch: datetime | None = None) ->
     if isinstance(moment, time):
         moment = datetime.combine(date(1900, 1, 1) if epoch == WINDOWS_EPOCH else epoch, moment)
         is_day_zero = epoch == WINDOWS_EPOCH
-    try:
-        moment += _rounded(timedelta(microseconds=moment.microsecond), decimals) - timedelta(
-            microseconds=moment.microsecond
-        )
-    except OverflowError:
-        pass  # the last moment of the year 9999 has no next second
+    # Only a clock that is shown is rounded: a date alone never becomes the next day.
+    if any(_unit(token) in _CLOCK or token.kind in ("elapsed", "half") for token in tokens):
+        part = timedelta(microseconds=moment.microsecond)
+        try:
+            moment += _rounded(part, decimals) - part
+        except OverflowError:
+            pass  # the last moment of the year 9999 has no next second
 
     is_half_day = any(token.kind == "half" for token in tokens)
     shown = []
@@ -192,7 +208,10 @@ def _plain_format(value: Any) -> str:
 def _rounded(value: timedelta, decimals: int) -> timedelta:
     """A duration with its seconds rounded, a half up, to the digits that are shown."""
     unit = timedelta(microseconds=10 ** max(0, 6 - decimals))
-    return (value + unit / 2) // unit * unit
+    try:
+        return (value + unit / 2) // unit * unit
+    except OverflowError:
+        return value  # the longest duration Python holds
 
 
 def _shown(

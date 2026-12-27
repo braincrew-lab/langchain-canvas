@@ -25,7 +25,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from types import SimpleNamespace
 from typing import Any
 
-from .xlsx_dates import format_moment, is_day_name_format
+from .xlsx_dates import MAX_FORMAT_LENGTH, format_moment, is_day_name_format
 
 #: Excel's default (Office) theme palette, indexed as the file reports it.
 #: Real spreadsheets colour most cells by theme index + tint rather than a
@@ -75,6 +75,12 @@ _QUOTED = re.compile(r'"[^"]*"')
 _MOMENTS = (date, time, timedelta)  # a datetime is a date
 
 
+def _format_code(cell: Any) -> str:
+    """A cell's number format as the file writes it; one longer than Excel allows is none."""
+    code = cell.number_format or ""
+    return code if len(code) <= MAX_FORMAT_LENGTH else "General"
+
+
 def _number_format(cell: Any) -> str:
     """A cell's number format with its escapes taken out.
 
@@ -83,7 +89,7 @@ def _number_format(cell: Any) -> str:
     openpyxl keeps them, so drop them here or every escaped format reads
     differently on the two sides.
     """
-    return _ESCAPED.sub(r"\1", cell.number_format or "")
+    return _ESCAPED.sub(r"\1", _format_code(cell))
 
 
 def _round(value: float) -> int:
@@ -177,11 +183,12 @@ def _format_number(value: float, num_fmt: str | None) -> str:
     pattern = _QUOTED.sub("", fmt)
     found = re.search(r"\.([0#]+)", pattern)
     decimals = len(found.group(1)) if found else 0
-    if "%" in pattern:
-        return _fixed(value, decimals, percent=True) + "%"
-    thousands = re.search(r"[#0],[#0]", pattern) is not None
     scale = re.search(r"[0#?](,+)(?![0#?,])", pattern)
-    out = _fixed(value, decimals, grouped=thousands, commas=len(scale.group(1)) if scale else 0)
+    commas = len(scale.group(1)) if scale else 0
+    if "%" in pattern:
+        return _fixed(value, decimals, percent=True, commas=commas) + "%"
+    thousands = re.search(r"[#0],[#0]", pattern) is not None
+    out = _fixed(value, decimals, grouped=thousands, commas=commas)
     currency = re.search(r"[$₩€£¥]", fmt)
     if currency:
         symbol = currency.group(0)
@@ -215,19 +222,22 @@ def _styled(cell: Any, default_style: Any) -> bool:
 
 def _moment_text(cell: Any, moment: Any) -> str:
     """A date, time or duration as the cell's own format shows it."""
-    return format_moment(moment, cell.number_format, cell.parent.parent.epoch)
+    return format_moment(moment, _format_code(cell), cell.parent.parent.epoch)
 
 
 def _number_text(cell: Any, number: float, num_fmt: str | None) -> str:
     """A number as the cell's own format shows it, a day name among them."""
-    if num_fmt and is_day_name_format(cell.number_format):
+    if num_fmt and is_day_name_format(_format_code(cell)):
         from openpyxl.utils.datetime import from_excel  # type: ignore[import-untyped]
 
         try:
             return _moment_text(cell, from_excel(number, cell.parent.parent.epoch))
         except (OverflowError, ValueError):
             pass  # no such day
-    return _format_number(float(number), num_fmt)
+    try:
+        return _format_number(float(number), num_fmt)
+    except OverflowError:
+        return str(number)  # a whole number past the float range, which Excel never writes
 
 
 def _cell_value(cell: Any, cached: Any, styled: bool) -> dict[str, Any] | None:
