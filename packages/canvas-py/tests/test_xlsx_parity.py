@@ -12,6 +12,8 @@ The fixture and the golden live beside the TypeScript reader
 drifts, its own suite goes red. The golden is the browser's output, taken with
 ``TZ=UTC``: exceljs reads serial dates as UTC midnight and formats them from
 local parts, so the day a date cell shows depends on the machine's zone.
+The browser's reader is gone since, and one text (with its column's width) is no
+longer its output: it showed a format's quotation marks, which Excel does not.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ def test_the_fixture_burns_every_surface_the_importer_reads() -> None:
     assert cells["1_4"]["m"] == "15.6%"  # percent
     assert cells["2_2"]["m"] == "-$2,000"  # negative currency
     assert cells["1_5"]["ct"] == {"fa": "yyyy-mm-dd", "t": "d"}  # date type
-    assert cells["2_5"]["m"].startswith('2025"년 "12')  # literal text in a format
+    assert cells["2_5"]["m"] == "2025년 12월 28일"  # literal text in a format
     assert cells["1_6"]["tb"] == "2" and cells["1_6"]["ht"] == 2  # wrap, right
     assert cells["2_6"]["v"] == "true"  # boolean
     assert cells["3_0"]["it"] == 1 and cells["3_0"]["un"] == 1  # italic, underline

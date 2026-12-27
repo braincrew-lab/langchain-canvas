@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - A table whose edited grid holds a text such as `1e234567`, `7E400` or `Infinity` (part numbers, hex ids) exports to `.xlsx` again; the merge of `rows` and `sheet` read it as a number and raised `OverflowError`. Both merges (`table_merge.py`, `tableMerge.ts`) now take only a plain decimal within the float range for a number. Two different ids no longer read as the same cell when a float would make them equal (`7E400` and `1e234567`, digit strings longer than 15), so an agent's change to such an id is kept.
+- Dates and times in an uploaded workbook's grid read as in Excel. Minutes next to an hour or a second are no longer shown as the month (13:05 showed as 13:08 in August), a time without a date follows its format, `[h]:mm` counts past a day (`26:00`, not `1 day, 2:00:00`), AM/PM is a twelve-hour clock, quoted and escaped literals and `;@` are no longer shown or read as tokens, day names are written out (Korean and Japanese ones for `[$-412]` and `[$-411]`), and a formula's date result follows the cell's format. A time cell now carries a `d` type like a date.
+- Numbers in the grid follow Excel's scaling comma (`#,##0,` shows thousands) and round a half away from zero (`2.5` as `0` shows `3`).
 
 ## [0.7.60] — 2026-12-10
 

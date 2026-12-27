@@ -189,7 +189,7 @@ def _render(section: str, value: float) -> str | None:
             continue
         elif char == "@":
             return None
-        elif _DATE_TOKEN.match(char) or char in "Ee":
+        elif _DATE_TOKEN.match(char) or char in "Ee" or body[index : index + 3].lower() == "aaa":
             return None
         else:
             literal = char
